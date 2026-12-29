@@ -1,0 +1,326 @@
+import { asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import type {
+  ConversationMode,
+  CreateConversationInput,
+  UpdateConversationInput,
+} from "@/lib/validators/chat";
+import { getDb } from "@/server/db/client";
+import {
+  conversations,
+  messages,
+  usageLogs,
+  type MessageSource,
+} from "@/server/db/schema";
+
+export interface ConversationSummary {
+  id: string;
+  projectId: string | null;
+  title: string;
+  providerId: string | null;
+  model: string | null;
+  mode: ConversationMode;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MessageDTO {
+  id: string;
+  conversationId: string;
+  role: "user" | "assistant" | "system" | "tool";
+  content: string;
+  status: "streaming" | "completed" | "stopped" | "error";
+  providerId: string | null;
+  model: string | null;
+  compareGroupId: string | null;
+  compareSlot: "a" | "b" | null;
+  sources: MessageSource[] | null;
+  inputTokens?: number;
+  outputTokens?: number;
+  latencyMs?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConversationDetail extends ConversationSummary {
+  messages: MessageDTO[];
+}
+
+function toConversationSummary(row: typeof conversations.$inferSelect): ConversationSummary {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    title: row.title,
+    providerId: row.providerId,
+    model: row.model,
+    mode: row.mode,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toMessageDTO(
+  row: typeof messages.$inferSelect,
+  usage?: { inputTokens: number; outputTokens: number; latencyMs: number },
+): MessageDTO {
+  return {
+    id: row.id,
+    conversationId: row.conversationId,
+    role: row.role,
+    content: row.content,
+    status: row.status,
+    providerId: row.providerId,
+    model: row.model,
+    compareGroupId: row.compareGroupId,
+    compareSlot: row.compareSlot,
+    sources: row.sources,
+    inputTokens: usage?.inputTokens,
+    outputTokens: usage?.outputTokens,
+    latencyMs: usage?.latencyMs,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function listConversations(query?: string): Promise<ConversationSummary[]> {
+  const db = getDb();
+  const trimmed = query?.trim();
+
+  if (!trimmed) {
+    const rows = await db
+      .select()
+      .from(conversations)
+      .orderBy(desc(conversations.updatedAt));
+    return rows.map(toConversationSummary);
+  }
+
+  const pattern = `%${trimmed}%`;
+  const rows = await db
+    .select()
+    .from(conversations)
+    .where(
+      or(
+        ilike(conversations.title, pattern),
+        sql`EXISTS (
+          SELECT 1 FROM ${messages}
+          WHERE ${messages.conversationId} = ${conversations.id}
+            AND ${messages.content} ILIKE ${pattern}
+        )`,
+      ),
+    )
+    .orderBy(desc(conversations.updatedAt));
+
+  return rows.map(toConversationSummary);
+}
+
+export async function getConversationById(
+  id: string,
+): Promise<ConversationSummary | null> {
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(conversations)
+    .where(eq(conversations.id, id))
+    .limit(1);
+  return rows[0] ? toConversationSummary(rows[0]) : null;
+}
+
+export async function getConversationWithMessages(
+  id: string,
+): Promise<ConversationDetail | null> {
+  const db = getDb();
+  const [conv] = await db
+    .select()
+    .from(conversations)
+    .where(eq(conversations.id, id))
+    .limit(1);
+
+  if (!conv) return null;
+
+  const msgRows = await db
+    .select()
+    .from(messages)
+    .where(eq(messages.conversationId, id))
+    .orderBy(asc(messages.createdAt), asc(messages.id));
+
+  const usageMap = new Map<
+    string,
+    { inputTokens: number; outputTokens: number; latencyMs: number }
+  >();
+
+  if (msgRows.length > 0) {
+    const usageRows = await db
+      .select({
+        messageId: usageLogs.messageId,
+        inputTokens: usageLogs.inputTokens,
+        outputTokens: usageLogs.outputTokens,
+        latencyMs: usageLogs.latencyMs,
+      })
+      .from(usageLogs)
+      .where(
+        inArray(
+          usageLogs.messageId,
+          msgRows.map((m) => m.id),
+        ),
+      );
+
+    for (const u of usageRows) {
+      if (u.messageId) {
+        usageMap.set(u.messageId, {
+          inputTokens: u.inputTokens,
+          outputTokens: u.outputTokens,
+          latencyMs: u.latencyMs,
+        });
+      }
+    }
+  }
+
+  return {
+    ...toConversationSummary(conv),
+    messages: msgRows.map((m) => toMessageDTO(m, usageMap.get(m.id))),
+  };
+}
+
+export async function createConversation(
+  input: CreateConversationInput,
+): Promise<ConversationSummary> {
+  const db = getDb();
+  const [created] = await db
+    .insert(conversations)
+    .values({
+      projectId: input.projectId ?? null,
+      title: input.title ?? "Percakapan Baru",
+      providerId: input.providerId ?? null,
+      model: input.model ?? null,
+      mode: input.mode ?? "umum",
+    })
+    .returning();
+
+  if (!created) {
+    throw new Error("Gagal membuat percakapan baru.");
+  }
+  return toConversationSummary(created);
+}
+
+export async function updateConversation(
+  id: string,
+  input: Partial<UpdateConversationInput>,
+): Promise<ConversationSummary | null> {
+  const db = getDb();
+  const patch: Partial<typeof conversations.$inferInsert> = {
+    updatedAt: new Date(),
+  };
+
+  if (input.title !== undefined) patch.title = input.title;
+  if (input.projectId !== undefined) patch.projectId = input.projectId;
+  if (input.providerId !== undefined) patch.providerId = input.providerId;
+  if (input.model !== undefined) patch.model = input.model;
+  if (input.mode !== undefined) patch.mode = input.mode;
+
+  const [updated] = await db
+    .update(conversations)
+    .set(patch)
+    .where(eq(conversations.id, id))
+    .returning();
+
+  return updated ? toConversationSummary(updated) : null;
+}
+
+export async function deleteConversation(id: string): Promise<boolean> {
+  const db = getDb();
+  const deleted = await db
+    .delete(conversations)
+    .where(eq(conversations.id, id))
+    .returning({ id: conversations.id });
+  return deleted.length > 0;
+}
+
+export async function createMessage(params: {
+  conversationId: string;
+  role: "user" | "assistant" | "system" | "tool";
+  content: string;
+  status: "streaming" | "completed" | "stopped" | "error";
+  providerId?: string | null;
+  model?: string | null;
+}): Promise<typeof messages.$inferSelect> {
+  const db = getDb();
+  const [created] = await db
+    .insert(messages)
+    .values({
+      conversationId: params.conversationId,
+      role: params.role,
+      content: params.content,
+      status: params.status,
+      providerId: params.providerId ?? null,
+      model: params.model ?? null,
+    })
+    .returning();
+
+  if (!created) {
+    throw new Error("Gagal menyimpan pesan.");
+  }
+
+  await db
+    .update(conversations)
+    .set({ updatedAt: new Date() })
+    .where(eq(conversations.id, params.conversationId));
+
+  return created;
+}
+
+export async function updateMessage(
+  id: string,
+  patch: {
+    content?: string;
+    status?: "streaming" | "completed" | "stopped" | "error";
+  },
+): Promise<void> {
+  const db = getDb();
+  await db
+    .update(messages)
+    .set({
+      ...(patch.content !== undefined ? { content: patch.content } : {}),
+      ...(patch.status !== undefined ? { status: patch.status } : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(messages.id, id));
+}
+
+export async function getOrderedMessages(conversationId: string) {
+  const db = getDb();
+  return db
+    .select()
+    .from(messages)
+    .where(eq(messages.conversationId, conversationId))
+    .orderBy(asc(messages.createdAt), asc(messages.id));
+}
+
+export async function deleteMessagesFrom(
+  conversationId: string,
+  targetMessageId: string,
+  inclusive: boolean,
+): Promise<{
+  removedCount: number;
+  target: typeof messages.$inferSelect | null;
+  remaining: Array<typeof messages.$inferSelect>;
+}> {
+  const ordered = await getOrderedMessages(conversationId);
+  const index = ordered.findIndex((item) => item.id === targetMessageId);
+  if (index === -1) {
+    return { removedCount: 0, target: null, remaining: ordered };
+  }
+
+  const target = ordered[index] ?? null;
+  const toDelete = ordered.slice(inclusive ? index : index + 1);
+  if (toDelete.length > 0) {
+    const db = getDb();
+    await db.delete(messages).where(
+      inArray(
+        messages.id,
+        toDelete.map((item) => item.id),
+      ),
+    );
+  }
+
+  const remaining = ordered.slice(0, inclusive ? index : index + 1);
+  return { removedCount: toDelete.length, target, remaining };
+}

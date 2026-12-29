@@ -1,44 +1,83 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  Check,
   Gauge,
   Menu,
   MessageSquare,
   PanelRight,
+  Pencil,
+  Plus,
   Settings,
+  Trash2,
   X,
 } from "lucide-react";
+import type { ConversationSummary } from "@/server/services/conversations";
 import { HoshiLogo } from "./HoshiLogo";
 
 interface AppShellProps {
   title: string;
+  headerTitleSlot?: ReactNode;
   children: ReactNode;
   details: ReactNode;
   composer?: ReactNode;
   usagePercent?: number;
   usageLabel?: string;
+  conversations?: ConversationSummary[];
+  activeConversationId?: string | null;
+  onConversationsChange?: (next: ConversationSummary[]) => void;
+  onActiveTitleChange?: (newTitle: string) => void;
 }
 
 export function AppShell({
   title,
+  headerTitleSlot,
   children,
   details,
   composer,
   usagePercent = 0,
   usageLabel = "0 token",
+  conversations = [],
+  activeConversationId = null,
+  onConversationsChange,
+  onActiveTitleChange,
 }: AppShellProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [detailsDrawerOpen, setDetailsDrawerOpen] = useState(false);
 
+  const [localConversations, setLocalConversations] =
+    useState<ConversationSummary[]>(conversations);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const displayedConversations = onConversationsChange
+    ? conversations
+    : localConversations;
+
+  function applyConversations(next: ConversationSummary[]) {
+    if (onConversationsChange) {
+      onConversationsChange(next);
+    } else {
+      setLocalConversations(next);
+    }
+  }
+
   const clampedUsage = Math.max(0, Math.min(100, usagePercent));
 
   const navItems = [
-    { href: "/", label: "Chat", icon: MessageSquare, active: pathname === "/" },
+    {
+      href: "/",
+      label: "Chat",
+      icon: MessageSquare,
+      active: pathname === "/" || pathname.startsWith("/chat/"),
+    },
     {
       href: "/settings",
       label: "Settings",
@@ -52,16 +91,58 @@ export function AppShell({
       if (event.key === "Escape") {
         setSidebarOpen(false);
         setDetailsDrawerOpen(false);
+        setEditingId(null);
+        setConfirmDeleteId(null);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  async function handleRenameSubmit(id: string) {
+    const trimmed = editTitle.trim();
+    if (!trimmed) return;
+    try {
+      const res = await fetch(`/api/conversations/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: trimmed }),
+      });
+      if (!res.ok) return;
+      const json = (await res.json()) as { data?: ConversationSummary };
+      const updated = json.data;
+      if (!updated) return;
+
+      const next = displayedConversations.map((c) => (c.id === id ? updated : c));
+      applyConversations(next);
+      if (activeConversationId === id) {
+        onActiveTitleChange?.(updated.title);
+      }
+      setEditingId(null);
+    } catch {
+      // Abaikan diam-diam agar pengguna dapat mencoba lagi.
+    }
+  }
+
+  async function handleDeleteConversation(id: string) {
+    try {
+      const res = await fetch(`/api/conversations/${id}`, { method: "DELETE" });
+      if (!res.ok) return;
+      const next = displayedConversations.filter((c) => c.id !== id);
+      applyConversations(next);
+      setConfirmDeleteId(null);
+      if (activeConversationId === id) {
+        router.push("/");
+      }
+    } catch {
+      // Tetap tampilkan item jika gagal menghapus.
+    }
+  }
+
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between p-4 text-sidebar-fg">
-      <div>
-        <div className="flex items-center justify-between px-1 pb-6 pt-1">
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex items-center justify-between px-1 pb-5 pt-1">
           <Link
             href="/"
             className="inline-flex items-center rounded-lg focus-visible:outline-accent"
@@ -89,7 +170,7 @@ export function AppShell({
                 href={item.href}
                 onClick={() => setSidebarOpen(false)}
                 aria-current={item.active ? "page" : undefined}
-                className={`flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-[14px] font-medium transition-colors ${
+                className={`flex items-center gap-3 rounded-[10px] px-3 py-2 text-[14px] font-medium transition-colors ${
                   item.active
                     ? "bg-accent-soft text-sidebar-fg"
                     : "text-sidebar-muted hover:bg-sidebar-border/60 hover:text-sidebar-fg"
@@ -105,12 +186,150 @@ export function AppShell({
           })}
         </nav>
 
-        <p className="mt-6 px-3 text-[12px] leading-relaxed text-sidebar-muted">
-          Menu lainnya muncul bertahap saat fiturnya aktif sesuai roadmap fase.
-        </p>
+        <div className="mt-5 flex min-h-0 flex-1 flex-col border-t border-sidebar-border pt-4">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-sidebar-muted">
+              Riwayat
+            </span>
+            <Link
+              href="/"
+              onClick={() => setSidebarOpen(false)}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-sidebar-fg hover:bg-sidebar-border"
+            >
+              <Plus className="h-3 w-3 text-accent" aria-hidden="true" />
+              <span>Baru</span>
+            </Link>
+          </div>
+
+          <div className="mt-2 min-h-0 flex-1 overflow-y-auto pr-0.5">
+            {displayedConversations.length === 0 ? (
+              <p className="px-2 py-2 text-[12px] text-sidebar-muted">
+                Belum ada percakapan tersimpan.
+              </p>
+            ) : (
+              <ul className="space-y-1">
+                {displayedConversations.map((conv) => {
+                  const isActive = activeConversationId === conv.id;
+                  const isEditing = editingId === conv.id;
+                  const isDeleting = confirmDeleteId === conv.id;
+
+                  if (isEditing) {
+                    return (
+                      <li key={conv.id} className="rounded-[8px] bg-sidebar-border/60 p-1.5">
+                        <label htmlFor={`rename-${conv.id}`} className="sr-only">
+                          Ubah judul percakapan
+                        </label>
+                        <input
+                          id={`rename-${conv.id}`}
+                          type="text"
+                          value={editTitle}
+                          autoFocus
+                          onChange={(e) => setEditTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              void handleRenameSubmit(conv.id);
+                            } else if (e.key === "Escape") {
+                              setEditingId(null);
+                            }
+                          }}
+                          className="w-full rounded-md border border-sidebar-border bg-sidebar px-2 py-1 text-[12px] text-sidebar-fg"
+                        />
+                        <div className="mt-1 flex justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => void handleRenameSubmit(conv.id)}
+                            aria-label="Simpan judul"
+                            className="inline-flex h-6 w-6 items-center justify-center rounded bg-accent text-card"
+                          >
+                            <Check className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingId(null)}
+                            aria-label="Batal ubah judul"
+                            className="inline-flex h-6 w-6 items-center justify-center rounded bg-sidebar text-sidebar-muted hover:text-sidebar-fg"
+                          >
+                            <X className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  }
+
+                  return (
+                    <li
+                      key={conv.id}
+                      className={`group flex items-center justify-between gap-1 rounded-[8px] px-2 py-1.5 text-[12px] transition-colors ${
+                        isActive
+                          ? "bg-sidebar-border text-sidebar-fg"
+                          : "text-sidebar-muted hover:bg-sidebar-border/50 hover:text-sidebar-fg"
+                      }`}
+                    >
+                      <Link
+                        href={`/chat/${conv.id}`}
+                        onClick={() => setSidebarOpen(false)}
+                        className="min-w-0 flex-1 truncate"
+                        title={conv.title}
+                      >
+                        {conv.title}
+                      </Link>
+
+                      {isDeleting ? (
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteConversation(conv.id)}
+                            aria-label={`Konfirmasi hapus ${conv.title}`}
+                            className="rounded bg-danger px-1.5 py-0.5 text-[10px] font-semibold text-card"
+                          >
+                            Ya
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            aria-label="Batal hapus"
+                            className="rounded bg-sidebar px-1.5 py-0.5 text-[10px] text-sidebar-muted"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex shrink-0 items-center gap-0.5 opacity-80 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditTitle(conv.title);
+                              setEditingId(conv.id);
+                              setConfirmDeleteId(null);
+                            }}
+                            aria-label={`Ubah judul ${conv.title}`}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded hover:bg-sidebar hover:text-sidebar-fg"
+                          >
+                            <Pencil className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmDeleteId(conv.id);
+                              setEditingId(null);
+                            }}
+                            aria-label={`Hapus ${conv.title}`}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded hover:bg-sidebar hover:text-danger"
+                          >
+                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
       </div>
 
-      <div className="border-t border-sidebar-border pt-4">
+      <div className="mt-3 shrink-0 border-t border-sidebar-border pt-3">
         <div className="flex items-center justify-between text-[12px] text-sidebar-muted">
           <span className="inline-flex items-center gap-2 text-sidebar-fg">
             <Gauge className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
@@ -126,14 +345,14 @@ export function AppShell({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-label="Pemakaian kuota token"
-          className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-sidebar-border"
+          className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-sidebar-border"
         >
           <div
             className="h-full rounded-full bg-sidebar-fg transition-all"
             style={{ width: `${clampedUsage}%` }}
           />
         </div>
-        <p className="mt-1.5 text-[12px] text-sidebar-muted">
+        <p className="mt-1.5 truncate text-[12px] text-sidebar-muted">
           Kuota token · {usageLabel}
         </p>
       </div>
@@ -146,20 +365,25 @@ export function AppShell({
         {/* Sidebar Desktop (>= 768px) */}
         <aside
           aria-label="Sidebar"
-          className="hidden w-[260px] shrink-0 overflow-y-auto rounded-[12px] bg-sidebar md:block"
+          className="hidden w-[260px] shrink-0 overflow-hidden rounded-[12px] bg-sidebar md:block"
         >
           {sidebarContent}
         </aside>
 
         {/* Sidebar Drawer Mobile (< 768px) */}
         {sidebarOpen ? (
-          <div className="fixed inset-0 z-40 flex md:hidden" role="dialog" aria-modal="true" aria-label="Menu navigasi">
+          <div
+            className="fixed inset-0 z-40 flex md:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu navigasi"
+          >
             <div
               className="fixed inset-0 bg-[var(--scrim)]"
               onClick={() => setSidebarOpen(false)}
               aria-hidden="true"
             />
-            <aside className="relative z-10 h-full w-[260px] max-w-[82vw] overflow-y-auto bg-sidebar shadow-xl">
+            <aside className="relative z-10 h-full w-[260px] max-w-[82vw] overflow-hidden bg-sidebar shadow-xl">
               {sidebarContent}
             </aside>
           </div>
@@ -168,7 +392,7 @@ export function AppShell({
         {/* Area Utama: Chat + Composer terpisah */}
         <div className="flex min-w-0 flex-1 flex-col gap-[6px]">
           <main className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px] bg-surface">
-            <header className="flex h-[56px] shrink-0 items-center justify-between border-b border-border-subtle px-4">
+            <header className="flex h-[56px] shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4">
               <div className="flex min-w-0 items-center gap-3">
                 <button
                   type="button"
@@ -178,12 +402,14 @@ export function AppShell({
                 >
                   <Menu className="h-4 w-4" aria-hidden="true" />
                 </button>
-                <span className="truncate text-[16px] font-medium text-ink">
-                  {title}
-                </span>
+                {headerTitleSlot ?? (
+                  <span className="truncate text-[16px] font-medium text-ink">
+                    {title}
+                  </span>
+                )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2">
                 {!detailsOpen ? (
                   <button
                     type="button"

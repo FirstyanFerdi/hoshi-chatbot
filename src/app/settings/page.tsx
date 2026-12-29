@@ -1,7 +1,12 @@
 import { AppShell } from "@/components/layout/AppShell";
 import { ProvidersManager } from "@/components/settings/ProvidersManager";
+import { loadShellData } from "@/server/services/shell";
 
-export default function SettingsPage() {
+export const dynamic = "force-dynamic";
+
+export default async function SettingsPage() {
+  const { conversations, usage } = await loadShellData();
+
   const detailsPanel = (
     <div className="space-y-5 text-[14px]">
       <section className="space-y-1.5 border-b border-border-subtle pb-4">
@@ -45,8 +50,9 @@ export default function SettingsPage() {
     <AppShell
       title="Settings"
       details={detailsPanel}
-      usagePercent={0}
-      usageLabel="0 token"
+      usagePercent={usage.percent}
+      usageLabel={`${usage.monthTokens.toLocaleString("id-ID")} token`}
+      conversations={conversations}
     >
       <ProvidersManager />
     </AppShell>
