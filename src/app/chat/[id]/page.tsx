@@ -34,6 +34,8 @@ export default async function ChatPage({ params }: ChatPageProps) {
       initialConversations={shell.conversations}
       initialUsage={shell.usage}
       providers={shell.providers}
+      initialProjects={shell.projects}
+      availableSkills={shell.skills}
     />
   );
 }

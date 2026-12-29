@@ -57,6 +57,7 @@ export const updateConversationSchema = z
 export const chatRequestSchema = z
   .object({
     conversationId: z.uuid({ error: "ID percakapan tidak valid." }).optional(),
+    projectId: z.uuid({ error: "ID project tidak valid." }).nullable().optional(),
     content: z
       .string()
       .trim()

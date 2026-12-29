@@ -207,3 +207,16 @@
 .hljs-deletion {
   color: #ff9c9c;
 }
+
+@media print {
+  html,
+  body {
+    height: auto !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+}

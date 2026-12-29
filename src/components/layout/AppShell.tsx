@@ -5,12 +5,15 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Check,
+  Folder,
   Gauge,
+  Loader2,
   Menu,
   MessageSquare,
   PanelRight,
   Pencil,
   Plus,
+  Search,
   Settings,
   Trash2,
   X,
@@ -56,10 +59,19 @@ export function AppShell({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<ConversationSummary[] | null>(
+    null,
+  );
+  const [searching, setSearching] = useState(false);
 
-  const displayedConversations = onConversationsChange
+  const baseConversations = onConversationsChange
     ? conversations
     : localConversations;
+  const isSearchActive = searchQuery.trim().length > 0;
+  const displayedConversations = isSearchActive
+    ? (searchResults ?? [])
+    : baseConversations;
 
   function applyConversations(next: ConversationSummary[]) {
     if (onConversationsChange) {
@@ -67,7 +79,50 @@ export function AppShell({
     } else {
       setLocalConversations(next);
     }
+    if (isSearchActive) {
+      setSearchResults((prev) =>
+        prev
+          ? prev
+              .filter((item) => next.some((n) => n.id === item.id))
+              .map((item) => next.find((n) => n.id === item.id) ?? item)
+          : prev,
+      );
+    }
   }
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await fetch(
+          `/api/conversations?q=${encodeURIComponent(q)}`,
+          { cache: "no-store", signal: controller.signal },
+        );
+        if (!res.ok) return;
+        const json = (await res.json()) as { data?: ConversationSummary[] };
+        if (!controller.signal.aborted) {
+          setSearchResults(json.data ?? []);
+        }
+      } catch {
+        // Abaikan jika dibatalkan atau gagal sementara.
+      } finally {
+        if (!controller.signal.aborted) {
+          setSearching(false);
+        }
+      }
+    }, 200);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery]);
 
   const clampedUsage = Math.max(0, Math.min(100, usagePercent));
 
@@ -77,6 +132,12 @@ export function AppShell({
       label: "Chat",
       icon: MessageSquare,
       active: pathname === "/" || pathname.startsWith("/chat/"),
+    },
+    {
+      href: "/projects",
+      label: "Projects",
+      icon: Folder,
+      active: pathname.startsWith("/projects"),
     },
     {
       href: "/settings",
@@ -113,7 +174,7 @@ export function AppShell({
       const updated = json.data;
       if (!updated) return;
 
-      const next = displayedConversations.map((c) => (c.id === id ? updated : c));
+      const next = baseConversations.map((c) => (c.id === id ? updated : c));
       applyConversations(next);
       if (activeConversationId === id) {
         onActiveTitleChange?.(updated.title);
@@ -128,7 +189,7 @@ export function AppShell({
     try {
       const res = await fetch(`/api/conversations/${id}`, { method: "DELETE" });
       if (!res.ok) return;
-      const next = displayedConversations.filter((c) => c.id !== id);
+      const next = baseConversations.filter((c) => c.id !== id);
       applyConversations(next);
       setConfirmDeleteId(null);
       if (activeConversationId === id) {
@@ -187,9 +248,48 @@ export function AppShell({
         </nav>
 
         <div className="mt-5 flex min-h-0 flex-1 flex-col border-t border-sidebar-border pt-4">
+          <div className="relative mb-2.5">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-sidebar-muted"
+              aria-hidden="true"
+            />
+            <label htmlFor="sidebar-search-chat" className="sr-only">
+              Cari percakapan
+            </label>
+            <input
+              id="sidebar-search-chat"
+              type="search"
+              value={searchQuery}
+              onChange={(e) => {
+                const value = e.target.value;
+                setSearchQuery(value);
+                if (!value.trim()) {
+                  setSearchResults(null);
+                  setSearching(false);
+                }
+              }}
+              placeholder="Cari chat…"
+              className="h-8 w-full rounded-[8px] border border-sidebar-border bg-sidebar pl-8 pr-7 text-[12px] text-sidebar-fg placeholder:text-sidebar-muted"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery("");
+                  setSearchResults(null);
+                  setSearching(false);
+                }}
+                aria-label="Hapus pencarian"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-sidebar-muted hover:text-sidebar-fg"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+
           <div className="flex items-center justify-between px-1">
             <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-sidebar-muted">
-              Riwayat
+              {isSearchActive ? "Hasil Cari" : "Riwayat"}
             </span>
             <Link
               href="/"
@@ -202,9 +302,16 @@ export function AppShell({
           </div>
 
           <div className="mt-2 min-h-0 flex-1 overflow-y-auto pr-0.5">
-            {displayedConversations.length === 0 ? (
+            {isSearchActive && searching ? (
+              <p className="flex items-center gap-1.5 px-2 py-2 text-[12px] text-sidebar-muted">
+                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                <span>Mencari…</span>
+              </p>
+            ) : displayedConversations.length === 0 ? (
               <p className="px-2 py-2 text-[12px] text-sidebar-muted">
-                Belum ada percakapan tersimpan.
+                {isSearchActive
+                  ? "Tidak ada hasil yang cocok."
+                  : "Belum ada percakapan tersimpan."}
               </p>
             ) : (
               <ul className="space-y-1">
@@ -393,7 +500,7 @@ export function AppShell({
         <div className="flex min-w-0 flex-1 flex-col gap-[6px]">
           <main className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px] bg-surface">
             <header className="flex h-[56px] shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4">
-              <div className="flex min-w-0 items-center gap-3">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
                 <button
                   type="button"
                   onClick={() => setSidebarOpen(true)}

@@ -78,6 +78,7 @@ export async function POST(request: NextRequest) {
     if (!conversationId) {
       title = generateConversationTitle(input.content ?? "");
       const created = await createConversation({
+        projectId: input.projectId ?? null,
         title,
         providerId: input.providerId,
         model: input.model,

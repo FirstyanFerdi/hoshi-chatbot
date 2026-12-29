@@ -103,7 +103,10 @@ export async function listConversations(query?: string): Promise<ConversationSum
         sql`EXISTS (
           SELECT 1 FROM ${messages}
           WHERE ${messages.conversationId} = ${conversations.id}
-            AND ${messages.content} ILIKE ${pattern}
+            AND (
+              to_tsvector('simple', ${messages.content}) @@ plainto_tsquery('simple', ${trimmed})
+              OR ${messages.content} ILIKE ${pattern}
+            )
         )`,
       ),
     )

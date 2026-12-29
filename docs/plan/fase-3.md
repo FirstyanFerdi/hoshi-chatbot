@@ -1,11 +1,12 @@
 # Fase 3: Project dan layout
 
 ## Tugas
-- [ ] Projects, panel Details, pencarian
-- [ ] Ekspor Markdown, halaman cetak PDF, Share
-- [ ] Responsif dan bandingkan dengan referensi
+- [x] Projects, panel Details, pencarian
+- [x] Ekspor Markdown, halaman cetak PDF, Share
+- [x] Responsif dan bandingkan dengan referensi
 
 ## Penutup
-- [ ] lint, typecheck, test lulus
-- [ ] PROGRESS.md diperbarui
+- [x] lint, typecheck, test lulus (dijalankan di `node:22-slim`)
+- [x] PROGRESS.md diperbarui
+- [x] commit lokal selesai (tanpa `.env`/secret)
 - [ ] laporkan dan minta persetujuan

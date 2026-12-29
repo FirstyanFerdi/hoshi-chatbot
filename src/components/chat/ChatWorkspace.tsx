@@ -4,10 +4,13 @@ import Link from "next/link";
 import {
   AlertCircle,
   Check,
+  Folder,
   Loader2,
   Pencil,
+  Plus,
   RefreshCw,
   Send,
+  Sparkles,
   Square,
   X,
 } from "lucide-react";
@@ -15,11 +18,15 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { AppShell } from "@/components/layout/AppShell";
 import { HealthBadge } from "@/components/layout/HealthBadge";
 import { HoshiLogo } from "@/components/layout/HoshiLogo";
+import { formatConversationToMarkdown } from "@/lib/export-markdown";
 import { parseSseStream } from "@/lib/sse";
+import { PROJECT_STATUS_LABELS } from "@/lib/validators/project";
 import type { ConversationSummary, MessageDTO } from "@/server/services/conversations";
+import type { ProjectDetail, ProjectSummary, SkillSummary } from "@/server/services/projects";
 import type { ProviderPublic } from "@/server/services/providers";
 import type { UsageSummary } from "@/server/services/usage";
 import { MessageBubble, type ChatMessageItem } from "./MessageBubble";
+import { ShareMenu } from "./ShareMenu";
 
 interface ChatWorkspaceProps {
   initialConversation?: ConversationSummary | null;
@@ -27,6 +34,9 @@ interface ChatWorkspaceProps {
   initialConversations: ConversationSummary[];
   initialUsage: UsageSummary;
   providers: ProviderPublic[];
+  initialProjects?: ProjectSummary[];
+  availableSkills?: SkillSummary[];
+  initialProjectId?: string | null;
 }
 
 export function ChatWorkspace({
@@ -35,17 +45,25 @@ export function ChatWorkspace({
   initialConversations,
   initialUsage,
   providers,
+  initialProjects = [],
+  availableSkills = [],
+  initialProjectId = null,
 }: ChatWorkspaceProps) {
   const [conversations, setConversations] =
     useState<ConversationSummary[]>(initialConversations);
+  const [projects, setProjects] = useState<ProjectSummary[]>(initialProjects);
   const [conversationId, setConversationId] = useState<string | null>(
     initialConversation?.id ?? null,
+  );
+  const [projectId, setProjectId] = useState<string | null>(
+    initialConversation?.projectId ?? initialProjectId ?? null,
   );
   const [title, setTitle] = useState(
     initialConversation?.title ?? "Percakapan Baru",
   );
   const [editingHeaderTitle, setEditingHeaderTitle] = useState(false);
   const [headerTitleDraft, setHeaderTitleDraft] = useState(title);
+  const [showSkillPicker, setShowSkillPicker] = useState(false);
 
   const [messages, setMessages] = useState<ChatMessageItem[]>(initialMessages);
   const [usage, setUsage] = useState<UsageSummary>(initialUsage);
@@ -70,9 +88,15 @@ export function ChatWorkspace({
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
+  const activeProject = projectId
+    ? projects.find((p) => p.id === projectId) ?? null
+    : null;
+
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: streaming ? "auto" : "smooth" });
-  }, [messages.length, streaming]);
+    if (streaming || messages.length > initialMessages.length) {
+      endRef.current?.scrollIntoView({ behavior: streaming ? "auto" : "smooth" });
+    }
+  }, [messages.length, streaming, initialMessages.length]);
 
   useEffect(() => {
     return () => {
@@ -96,6 +120,112 @@ export function ChatWorkspace({
       }
     } catch {
       // Abaikan gangguan refresh sekunder.
+    }
+  }
+
+  async function handleAssignProject(nextProjectId: string) {
+    const resolved = nextProjectId || null;
+    setProjectId(resolved);
+    setShowSkillPicker(false);
+    if (!conversationId) return;
+
+    try {
+      const res = await fetch(`/api/conversations/${conversationId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId: resolved }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { data?: ConversationSummary };
+        if (json.data) {
+          setConversations((prev) =>
+            prev.map((c) => (c.id === conversationId ? json.data! : c)),
+          );
+        }
+      }
+    } catch {
+      setErrorBanner("Gagal memperbarui kaitan project.");
+    }
+  }
+
+  async function handleToggleProjectSkill(skillId: string) {
+    if (!activeProject) return;
+    const prevProjects = projects;
+    const currentIds = activeProject.skills.map((s) => s.id);
+    const nextIds = currentIds.includes(skillId)
+      ? currentIds.filter((id) => id !== skillId)
+      : [...currentIds, skillId];
+
+    // Perbarui UI secara optimistik agar checkbox langsung merespons klik.
+    const nextSkills = availableSkills.filter((s) => nextIds.includes(s.id));
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === activeProject.id ? { ...p, skills: nextSkills } : p,
+      ),
+    );
+
+    try {
+      const res = await fetch(`/api/projects/${activeProject.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ skillIds: nextIds }),
+      });
+      if (!res.ok) {
+        setProjects(prevProjects);
+        setErrorBanner("Gagal memperbarui skill project.");
+        return;
+      }
+      const json = (await res.json()) as { data?: ProjectDetail };
+      const updated = json.data;
+      if (!updated) return;
+      setProjects((prev) =>
+        prev.map((p) =>
+          p.id === updated.id
+            ? {
+                ...p,
+                skills: updated.skills,
+                updatedAt: updated.updatedAt,
+              }
+            : p,
+        ),
+      );
+    } catch {
+      setProjects(prevProjects);
+      setErrorBanner("Gagal memperbarui skill project.");
+    }
+  }
+
+  async function handleCopyConversationMarkdown(): Promise<boolean> {
+    if (!conversationId) return false;
+    const nowIso = new Date().toISOString();
+    const markdown = formatConversationToMarkdown(
+      {
+        id: conversationId,
+        projectId,
+        title,
+        providerId,
+        model: model || null,
+        mode: initialConversation?.mode ?? "umum",
+        createdAt: initialConversation?.createdAt ?? nowIso,
+        updatedAt: initialConversation?.updatedAt ?? nowIso,
+        messages,
+      },
+      { projectName: activeProject?.name ?? null },
+    );
+
+    try {
+      await navigator.clipboard.writeText(markdown);
+      return true;
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = markdown;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      document.body.removeChild(area);
+      return true;
     }
   }
 
@@ -275,6 +405,7 @@ export function ChatWorkspace({
         signal: controller.signal,
         body: JSON.stringify({
           conversationId: conversationId ?? undefined,
+          projectId: conversationId ? undefined : projectId,
           content: params.content,
           providerId,
           model: model.trim(),
@@ -442,9 +573,8 @@ export function ChatWorkspace({
     } finally {
       abortRef.current = null;
       setStreaming(false);
-      // Tunggu sebentar jika di-abort agar server sempat menulis status 'stopped' sebelum refresh sidebar.
       if (finalStopped) {
-        setTimeout(() => void refreshSidebarData(), 250);
+        setTimeout(() => void refreshSidebarData(), 350);
       } else {
         void refreshSidebarData();
       }
@@ -513,20 +643,38 @@ export function ChatWorkspace({
       </button>
     </div>
   ) : (
-    <div className="flex min-w-0 items-center gap-2">
-      <span className="truncate text-[16px] font-medium text-ink">{title}</span>
+    <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2">
+        {activeProject ? (
+          <Link
+            href={`/projects/${activeProject.id}`}
+            title={`Project: ${activeProject.name}`}
+            className="shrink-0 text-accent hover:opacity-80"
+          >
+            <Folder className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        ) : null}
+        <span className="truncate text-[16px] font-medium text-ink">{title}</span>
+        {conversationId ? (
+          <button
+            type="button"
+            onClick={() => {
+              setHeaderTitleDraft(title);
+              setEditingHeaderTitle(true);
+            }}
+            aria-label="Ubah judul percakapan"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-card hover:text-ink"
+          >
+            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+
       {conversationId ? (
-        <button
-          type="button"
-          onClick={() => {
-            setHeaderTitleDraft(title);
-            setEditingHeaderTitle(true);
-          }}
-          aria-label="Ubah judul percakapan"
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-card hover:text-ink"
-        >
-          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+        <ShareMenu
+          conversationId={conversationId}
+          onCopyMarkdown={handleCopyConversationMarkdown}
+        />
       ) : null}
     </div>
   );
@@ -535,52 +683,169 @@ export function ChatWorkspace({
 
   const detailsPanel = (
     <div className="space-y-5 text-[14px]">
-      <section className="space-y-2 border-b border-border-subtle pb-4">
-        <h3 className="text-[12px] font-medium text-muted">Percakapan</h3>
-        <p className="font-medium text-ink">{title}</p>
-        <dl className="space-y-1 text-[12px]">
-          <div className="flex justify-between gap-2">
-            <dt className="text-muted">Status</dt>
-            <dd className="inline-flex items-center gap-1.5 text-ink">
-              <span
-                className={`inline-block h-2 w-2 rounded-full ${streaming ? "bg-accent" : "bg-success"}`}
-                aria-hidden="true"
-              />
-              {streaming ? "Streaming" : "Siap"}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-muted">Jumlah pesan</dt>
-            <dd className="text-ink">{messages.length}</dd>
-          </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-muted">Provider</dt>
-            <dd className="truncate text-ink">{selectedProvider?.name ?? "-"}</dd>
-          </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-muted">Model aktif</dt>
-            <dd className="truncate text-ink">{model || "-"}</dd>
-          </div>
-          {summarizedCount > 0 ? (
-            <div className="flex justify-between gap-2">
-              <dt className="text-muted">Dipadatkan</dt>
-              <dd className="text-ink">{summarizedCount} pesan lama</dd>
+      <section className="space-y-3 border-b border-border-subtle pb-4">
+        <div>
+          <label
+            htmlFor="details-project-select"
+            className="block text-[12px] font-medium text-muted"
+          >
+            Project
+          </label>
+          <select
+            id="details-project-select"
+            value={projectId ?? ""}
+            onChange={(e) => void handleAssignProject(e.target.value)}
+            className="mt-1 h-8 w-full rounded-[8px] border border-border bg-card px-2 text-[12px] text-ink"
+          >
+            <option value="">Tanpa project</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {activeProject ? (
+          <div className="space-y-2.5 text-[12px]">
+            <div>
+              <h3 className="text-muted">Description</h3>
+              <p className="mt-0.5 leading-relaxed text-ink">
+                {activeProject.description || "Belum ada deskripsi."}
+              </p>
             </div>
-          ) : null}
-        </dl>
+            <div>
+              <h3 className="text-muted">Status</h3>
+              <p className="mt-0.5 inline-flex items-center gap-1.5 font-medium text-ink">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    activeProject.status === "archived" ? "bg-muted" : "bg-success"
+                  }`}
+                  aria-hidden="true"
+                />
+                {PROJECT_STATUS_LABELS[activeProject.status]}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <h3 className="text-muted">Created</h3>
+                <p className="mt-0.5 text-ink">
+                  {new Date(activeProject.createdAt).toLocaleDateString("id-ID", {
+                    dateStyle: "medium",
+                  })}
+                </p>
+              </div>
+              <div>
+                <h3 className="text-muted">Last Update</h3>
+                <p className="mt-0.5 text-ink">
+                  {new Date(activeProject.updatedAt).toLocaleDateString("id-ID", {
+                    dateStyle: "medium",
+                  })}
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <dl className="space-y-1 text-[12px]">
+            <div className="flex justify-between gap-2">
+              <dt className="text-muted">Status</dt>
+              <dd className="inline-flex items-center gap-1.5 text-ink">
+                <span
+                  className={`inline-block h-2 w-2 rounded-full ${streaming ? "bg-accent" : "bg-success"}`}
+                  aria-hidden="true"
+                />
+                {streaming ? "Streaming" : "Siap"}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-muted">Pesan</dt>
+              <dd className="text-ink">{messages.length}</dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-muted">Provider</dt>
+              <dd className="truncate text-ink">{selectedProvider?.name ?? "-"}</dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-muted">Model</dt>
+              <dd className="truncate text-ink">{model || "-"}</dd>
+            </div>
+            {summarizedCount > 0 ? (
+              <div className="flex justify-between gap-2">
+                <dt className="text-muted">Dipadatkan</dt>
+                <dd className="text-ink">{summarizedCount} pesan lama</dd>
+              </div>
+            ) : null}
+          </dl>
+        )}
       </section>
 
       <section className="space-y-2 border-b border-border-subtle pb-4">
+        <h3 className="text-[12px] font-medium text-muted">Dokumen</h3>
+        <p className="text-[12px] leading-relaxed text-muted">
+          {activeProject && activeProject.documentCount > 0
+            ? `${activeProject.documentCount} dokumen terhubung ke project.`
+            : "Belum ada dokumen. Unggah PDF/DOCX/TXT/MD hadir di Fase 4."}
+        </p>
+      </section>
+
+      <section className="space-y-2 border-b border-border-subtle pb-4">
+        <h3 className="text-[12px] font-medium text-muted">Skills</h3>
+        {activeProject ? (
+          <div className="space-y-2">
+            {activeProject.skills.length === 0 ? (
+              <p className="text-[12px] text-muted">Belum ada skill dipilih.</p>
+            ) : (
+              <ul className="space-y-1.5 text-[12px] text-ink">
+                {activeProject.skills.map((skill) => (
+                  <li key={skill.id} className="flex items-center gap-2">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
+                    <span>{skill.name}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowSkillPicker((prev) => !prev)}
+              className="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:underline"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{showSkillPicker ? "Tutup Skills" : "Add Skills"}</span>
+            </button>
+
+            {showSkillPicker ? (
+              <div className="space-y-1.5 rounded-[10px] border border-border bg-card p-2.5">
+                {availableSkills.map((skill) => {
+                  const checked = activeProject.skills.some((s) => s.id === skill.id);
+                  return (
+                    <label
+                      key={skill.id}
+                      className="flex cursor-pointer items-center gap-2 text-[12px] text-ink"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => void handleToggleProjectSkill(skill.id)}
+                        className="h-3.5 w-3.5 accent-accent"
+                      />
+                      <span>{skill.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-[12px] leading-relaxed text-muted">
+            Kaitkan chat ke sebuah project di atas untuk menambahkan Skills.
+          </p>
+        )}
+      </section>
+
+      <section className="space-y-2">
         <h3 className="text-[12px] font-medium text-muted">Sistem</h3>
         <HealthBadge />
-      </section>
-
-      <section className="space-y-1.5">
-        <h3 className="text-[12px] font-medium text-muted">Transparansi</h3>
-        <p className="text-[12px] leading-relaxed text-muted">
-          Dokumen RAG (Fase 4) dan jejak tool agent nyata (Fase 5) akan tampil
-          di panel ini saat fiturnya aktif.
-        </p>
       </section>
     </div>
   );
@@ -745,7 +1010,9 @@ export function ChatWorkspace({
             ) : (
               <>
                 <h1 className="text-[20px] font-semibold text-ink">
-                  Mulai Percakapan Baru
+                  {activeProject
+                    ? `Chat Baru · ${activeProject.name}`
+                    : "Mulai Percakapan Baru"}
                 </h1>
                 <p className="mt-2 text-[14px] leading-relaxed text-muted">
                   Mendukung streaming bertahap, Markdown (tabel, blok kode berwarna
