@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+:root {
+  --accent: #FF6200;
+  --accent-soft: #3D2414;
+  --ink: #0F0F0F;
+  --surface: #EEEADE;
+  --card: #FBF8F0;
+  --canvas: #C3B89B;
+  --sidebar: #222220;
+  --sidebar-fg: #FBF8F0;
+  --sidebar-muted: #A8A295;
+  --sidebar-border: #33322E;
+  --muted: #5C5850;
+  --border: #DCD6C8;
+  --border-subtle: #E5E0D3;
+  --success: #16A34A;
+  --warning: #B45309;
+  --danger: #B91C1C;
+  --scrim: rgba(15, 15, 15, 0.55);
+}
+
+@theme inline {
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-ink: var(--ink);
+  --color-surface: var(--surface);
+  --color-card: var(--card);
+  --color-canvas: var(--canvas);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-fg: var(--sidebar-fg);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-chivo-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-mono: var(--font-chivo-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-pixel: var(--font-dot-gothic), var(--font-chivo-mono), monospace;
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    background-color: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-chivo-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
