@@ -12,6 +12,7 @@ import {
   projectSkills,
   skills,
 } from "@/server/db/schema";
+import { removeUploadedFile } from "@/server/rag/storage";
 import type { ConversationSummary } from "./conversations";
 
 export interface SkillSummary {
@@ -301,9 +302,18 @@ export async function updateProject(
 
 export async function deleteProject(id: string): Promise<boolean> {
   const db = getDb();
+  const projectDocs = await db
+    .select({ path: documents.path })
+    .from(documents)
+    .where(eq(documents.projectId, id));
+
   const deleted = await db
     .delete(projects)
     .where(eq(projects.id, id))
     .returning({ id: projects.id });
-  return deleted.length > 0;
+
+  if (deleted.length === 0) return false;
+
+  await Promise.allSettled(projectDocs.map((doc) => removeUploadedFile(doc.path)));
+  return true;
 }

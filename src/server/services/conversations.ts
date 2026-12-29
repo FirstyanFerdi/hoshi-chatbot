@@ -8,11 +8,13 @@ import { getDb } from "@/server/db/client";
 import {
   attachments,
   conversations,
+  documents,
   messages,
   traces,
   usageLogs,
   type MessageSource,
 } from "@/server/db/schema";
+import { removeUploadedFile } from "@/server/rag/storage";
 import type { AttachmentDTO } from "./attachments";
 import type { AgentTraceEntry } from "@/server/agent/loop";
 
@@ -300,11 +302,42 @@ export async function updateConversation(
 
 export async function deleteConversation(id: string): Promise<boolean> {
   const db = getDb();
+  const [convDocs, convMsgRows] = await Promise.all([
+    db
+      .select({ path: documents.path })
+      .from(documents)
+      .where(eq(documents.conversationId, id)),
+    db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(eq(messages.conversationId, id)),
+  ]);
+
+  const convAtts =
+    convMsgRows.length > 0
+      ? await db
+          .select({ path: attachments.path })
+          .from(attachments)
+          .where(
+            inArray(
+              attachments.messageId,
+              convMsgRows.map((m) => m.id),
+            ),
+          )
+      : [];
+
   const deleted = await db
     .delete(conversations)
     .where(eq(conversations.id, id))
     .returning({ id: conversations.id });
-  return deleted.length > 0;
+
+  if (deleted.length === 0) return false;
+
+  await Promise.allSettled([
+    ...convDocs.map((d) => removeUploadedFile(d.path)),
+    ...convAtts.map((a) => removeUploadedFile(a.path)),
+  ]);
+  return true;
 }
 
 export async function createMessage(params: {
@@ -411,12 +444,14 @@ export async function deleteMessagesFrom(
   const toDelete = ordered.slice(inclusive ? index : index + 1);
   if (toDelete.length > 0) {
     const db = getDb();
-    await db.delete(messages).where(
-      inArray(
-        messages.id,
-        toDelete.map((item) => item.id),
-      ),
-    );
+    const deleteIds = toDelete.map((item) => item.id);
+    const attRows = await db
+      .select({ path: attachments.path })
+      .from(attachments)
+      .where(inArray(attachments.messageId, deleteIds));
+
+    await db.delete(messages).where(inArray(messages.id, deleteIds));
+    await Promise.allSettled(attRows.map((a) => removeUploadedFile(a.path)));
   }
 
   const remaining = ordered.slice(0, inclusive ? index : index + 1);
