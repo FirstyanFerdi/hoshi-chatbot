@@ -1,12 +1,14 @@
 import { NextRequest } from "next/server";
 import { apiError, requireSameOrigin } from "@/lib/api-response";
 import { chatRequestSchema } from "@/lib/validators/chat";
+import { runAgentLoop, type AgentTraceEntry } from "@/server/agent/loop";
+import { getEnabledAgentTools } from "@/server/agent/registry";
+import type { MessageSource } from "@/server/db/schema";
 import { getLLMAdapter } from "@/server/llm/registry";
 import {
   buildRagPromptAppendix,
   searchRelevantChunks,
 } from "@/server/rag/retrieval";
-import type { MessageSource } from "@/server/db/schema";
 import {
   buildContextMessages,
   estimateTokens,
@@ -18,9 +20,11 @@ import {
   deleteMessagesFrom,
   getConversationById,
   getOrderedMessages,
+  saveMessageTraces,
   updateConversation,
   updateMessage,
 } from "@/server/services/conversations";
+import { listDocuments } from "@/server/services/documents";
 import { getProviderRuntimeConfig } from "@/server/services/providers";
 import { getProfileSettings } from "@/server/services/settings";
 import { logUsage } from "@/server/services/usage";
@@ -120,7 +124,6 @@ export async function POST(request: NextRequest) {
       await updateMessage(target.id, { content: updatedText, status: "completed" });
       userMessageId = target.id;
 
-      // Jika pesan pertama yang diedit, perbarui judul hanya bila masih default.
       if (remaining.length === 1 && title === "Percakapan Baru") {
         title = generateConversationTitle(updatedText);
         await updateConversation(conversationId, { title });
@@ -192,9 +195,47 @@ export async function POST(request: NextRequest) {
   const latestUserQuery =
     [...historyForContext].reverse().find((m) => m.role === "user")?.content ?? "";
 
+  const supportsTools = providerCfg.supportsTools !== false;
+  const enabledTools = supportsTools ? await getEnabledAgentTools() : [];
+  const searchDocEnabled = enabledTools.some((t) => t.name === "search_documents");
+
+  let readyDocCount = 0;
+  try {
+    const scopeDocs = await listDocuments({
+      projectId: activeProjectId,
+      conversationId,
+    });
+    readyDocCount = scopeDocs.filter((d) => d.status === "ready").length;
+  } catch {
+    readyDocCount = 0;
+  }
+
+  const preTraces: AgentTraceEntry[] = [];
   let retrievedSources: MessageSource[] = [];
   let ragAppendix = "";
-  if (latestUserQuery) {
+
+  // Jika model tidak mendukung tool calling, matikan agent dan lakukan retrieval langsung bila ada dokumen.
+  if (!supportsTools) {
+    preTraces.push({
+      step: 0,
+      kind: "status",
+      name: "agent_disabled",
+      input: null,
+      output: {
+        message:
+          "Provider/model ini tidak mendukung tool calling. Mode agent dinonaktifkan; retrieval dokumen langsung tetap dijalankan bila tersedia.",
+      },
+      durationMs: null,
+    });
+  }
+
+  const shouldRunDirectRag =
+    latestUserQuery.length > 0 &&
+    readyDocCount > 0 &&
+    (!supportsTools || searchDocEnabled);
+
+  if (shouldRunDirectRag) {
+    const ragStarted = Date.now();
     try {
       const retrieved = await searchRelevantChunks({
         query: latestUserQuery,
@@ -203,8 +244,23 @@ export async function POST(request: NextRequest) {
       });
       retrievedSources = retrieved.map((r) => r.source);
       ragAppendix = buildRagPromptAppendix(retrieved);
+
+      if (retrievedSources.length > 0) {
+        preTraces.push({
+          step: 0,
+          kind: "retrieval",
+          name: "rag_retrieval",
+          input: { query: latestUserQuery.slice(0, 140) },
+          output: {
+            ok: true,
+            summary: `Ditemukan ${retrievedSources.length} chunk relevan (${retrievedSources
+              .map((s) => `${s.filename}${s.page ? ` hlm.${s.page}` : ""} [${s.score.toFixed(2)}]`)
+              .join(", ")}).`,
+          },
+          durationMs: Date.now() - ragStarted,
+        });
+      }
     } catch {
-      // Jika retrieval gagal sementara (mis. model belum terunduh saat offline), chat tetap berjalan tanpa memutus UX.
       retrievedSources = [];
       ragAppendix = "";
     }
@@ -243,6 +299,8 @@ export async function POST(request: NextRequest) {
       let outputTokens = 0;
       let finishReason: string | undefined;
       let finalStatus: "completed" | "stopped" | "error" = "completed";
+      let finalSources: MessageSource[] = [...retrievedSources];
+      const allTraces: AgentTraceEntry[] = [...preTraces];
       let closed = false;
 
       const safeEnqueue = (event: string, data: unknown) => {
@@ -263,54 +321,74 @@ export async function POST(request: NextRequest) {
           providerId: input.providerId,
           model: input.model,
           summarizedCount: context.summarizedCount,
+          agentEnabled: enabledTools.length > 0,
         });
+
+        for (const t of preTraces) {
+          if (t.kind === "status") {
+            safeEnqueue("status", {
+              step: t.step,
+              name: t.name,
+              message: String(t.output?.message ?? ""),
+            });
+          } else if (t.kind === "retrieval") {
+            safeEnqueue("tool_result", {
+              step: t.step,
+              toolCallId: "direct_rag",
+              name: t.name,
+              ok: true,
+              summary: String(t.output?.summary ?? ""),
+              durationMs: t.durationMs ?? 0,
+              output: t.output ?? {},
+            });
+          }
+        }
 
         if (retrievedSources.length > 0) {
           safeEnqueue("sources", { sources: retrievedSources });
         }
 
-        for await (const event of adapter.stream(
-          { ...providerCfg, timeoutMs: 60_000 },
-          {
-            model: input.model,
-            systemPrompt: context.systemPrompt,
-            messages: context.messages,
-            temperature: profile.temperature,
-            maxTokens: profile.maxTokens,
-          },
-          upstreamController.signal,
-        )) {
-          if (upstreamController.signal.aborted || request.signal.aborted) {
-            finalStatus = "stopped";
-            break;
-          }
-
-          if (event.type === "delta") {
-            accumulated += event.text;
-            safeEnqueue("delta", { text: event.text });
-          } else if (event.type === "reasoning") {
-            safeEnqueue("reasoning", { text: event.text });
-          } else if (event.type === "usage") {
-            inputTokens = event.inputTokens;
-            outputTokens = event.outputTokens;
-          } else if (event.type === "error") {
-            if (event.code === "ABORTED") {
-              finalStatus = "stopped";
-            } else {
-              finalStatus = "error";
-              if (!accumulated) {
-                accumulated = "";
-              }
-              safeEnqueue("error", {
-                code: event.code,
-                message: event.message,
-              });
+        const loopResult = await runAgentLoop({
+          adapter,
+          providerCfg,
+          model: input.model,
+          systemPrompt: context.systemPrompt,
+          messages: context.messages,
+          temperature: profile.temperature,
+          maxTokens: profile.maxTokens,
+          tools: enabledTools,
+          projectId: activeProjectId,
+          conversationId: finalConversationId,
+          timezone: input.timezone,
+          signal: upstreamController.signal,
+          emit: (event) => {
+            if (event.type === "delta") {
+              safeEnqueue("delta", { text: event.text });
+            } else if (event.type === "reasoning") {
+              safeEnqueue("reasoning", { text: event.text });
+            } else if (event.type === "tool_start") {
+              safeEnqueue("tool_start", event);
+            } else if (event.type === "tool_result") {
+              safeEnqueue("tool_result", event);
+            } else if (event.type === "sources") {
+              safeEnqueue("sources", { sources: event.sources });
+            } else if (event.type === "status") {
+              safeEnqueue("status", event);
+            } else if (event.type === "error") {
+              safeEnqueue("error", { code: event.code, message: event.message });
             }
-            break;
-          } else if (event.type === "done") {
-            finishReason = event.finishReason;
-          }
+          },
+        });
+
+        accumulated = loopResult.content;
+        inputTokens = loopResult.inputTokens;
+        outputTokens = loopResult.outputTokens;
+        finishReason = loopResult.finishReason;
+        finalStatus = loopResult.finalStatus;
+        if (loopResult.sources.length > 0) {
+          finalSources = loopResult.sources;
         }
+        allTraces.push(...loopResult.traces);
       } catch {
         if (upstreamController.signal.aborted || request.signal.aborted) {
           finalStatus = "stopped";
@@ -318,7 +396,7 @@ export async function POST(request: NextRequest) {
           finalStatus = "error";
           safeEnqueue("error", {
             code: "STREAM_ERROR",
-            message: "Terjadi gangguan saat mengalirkan jawaban dari provider.",
+            message: "Terjadi gangguan saat menjalankan agent loop.",
           });
         }
       } finally {
@@ -334,8 +412,9 @@ export async function POST(request: NextRequest) {
           await updateMessage(assistantMessage.id, {
             content: accumulated,
             status: finalStatus,
-            sources: retrievedSources.length > 0 ? retrievedSources : null,
+            sources: finalSources.length > 0 ? finalSources : null,
           });
+          await saveMessageTraces(assistantMessage.id, allTraces);
           await logUsage({
             messageId: assistantMessage.id,
             providerId: input.providerId,
@@ -345,7 +424,7 @@ export async function POST(request: NextRequest) {
             latencyMs,
           });
         } catch {
-          // Jangan melempar error setelah stream selesai agar respons tidak rusak.
+          // Jangan melempar error setelah stream ditutup.
         }
 
         safeEnqueue("usage", {

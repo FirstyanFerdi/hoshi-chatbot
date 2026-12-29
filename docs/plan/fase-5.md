@@ -1,10 +1,10 @@
 # Fase 5: Agent
 
 ## Tugas
-- [ ] Registry tool, agent loop, tool calling di tiap adapter
-- [ ] Empat tool, halaman Tools, panel jejak proses
+- [x] Registry tool, agent loop, tool calling di tiap adapter
+- [x] Empat tool, halaman Tools, panel jejak proses
 
 ## Penutup
-- [ ] lint, typecheck, test lulus
-- [ ] PROGRESS.md diperbarui
+- [x] lint, typecheck, test lulus
+- [x] PROGRESS.md diperbarui
 - [ ] laporkan dan minta persetujuan

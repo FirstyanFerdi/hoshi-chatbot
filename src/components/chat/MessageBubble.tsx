@@ -3,21 +3,25 @@
 import {
   AlertCircle,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Copy,
   FileText,
+  Info,
   Loader2,
   Pencil,
   RotateCcw,
+  Wrench,
 } from "lucide-react";
 import { useState } from "react";
-import type { MessageDTO } from "@/server/services/conversations";
+import type { MessageDTO, TraceDTO } from "@/server/services/conversations";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 
 export interface ChatMessageItem extends MessageDTO {
   reasoning?: string;
   errorMessage?: string;
+  traces?: TraceDTO[];
 }
 
 interface MessageBubbleProps {
@@ -37,6 +41,7 @@ export function MessageBubble({
   const [draft, setDraft] = useState(message.content);
   const [copied, setCopied] = useState(false);
   const [reasoningOpen, setReasoningOpen] = useState(false);
+  const [traceOpen, setTraceOpen] = useState(false);
   const [expandedSource, setExpandedSource] = useState<number | null>(null);
 
   async function handleCopyMessage() {
@@ -130,8 +135,84 @@ export function MessageBubble({
       ? `${(message.latencyMs / 1000).toFixed(1)} dtk`
       : null;
 
+  const visibleTraces = (message.traces ?? []).filter((t) => t.kind !== "tool_call");
+
   return (
     <article className="space-y-2 rounded-[14px] border border-border-subtle bg-card p-4 md:p-5">
+      {visibleTraces.length > 0 ? (
+        <section
+          aria-label="Jejak proses"
+          className="rounded-[10px] border border-border-subtle bg-surface/60"
+        >
+          <button
+            type="button"
+            onClick={() => setTraceOpen((open) => !open)}
+            className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[12px] font-medium text-ink hover:bg-surface"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              {traceOpen ? (
+                <ChevronDown className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+              )}
+              <Wrench className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+              <span>Jejak Proses ({visibleTraces.length})</span>
+            </span>
+            <span className="text-[11px] text-muted">
+              {traceOpen ? "Tutup" : "Lihat detail"}
+            </span>
+          </button>
+
+          {traceOpen ? (
+            <ol className="divide-y divide-border-subtle border-t border-border-subtle px-3 py-1.5 text-[11px]">
+              {visibleTraces.map((trace) => {
+                const isStatus = trace.kind === "status";
+                const isError = trace.kind === "error" || trace.output?.ok === false;
+                const summary =
+                  typeof trace.output?.summary === "string"
+                    ? trace.output.summary
+                    : typeof trace.output?.message === "string"
+                      ? trace.output.message
+                      : "";
+
+                return (
+                  <li key={trace.id} className="space-y-1 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                        {isStatus ? (
+                          <Info className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
+                        ) : isError ? (
+                          <AlertCircle className="h-3.5 w-3.5 text-danger" aria-hidden="true" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-success" aria-hidden="true" />
+                        )}
+                        <span>
+                          {trace.step > 0 ? `Langkah ${trace.step} · ` : ""}
+                          {trace.name}
+                        </span>
+                      </span>
+                      {typeof trace.durationMs === "number" ? (
+                        <span className="text-muted">{trace.durationMs} ms</span>
+                      ) : null}
+                    </div>
+                    {trace.input && Object.keys(trace.input).length > 0 ? (
+                      <p className="overflow-x-auto rounded bg-card px-2 py-1 font-mono text-[11px] text-muted">
+                        arg: {JSON.stringify(trace.input)}
+                      </p>
+                    ) : null}
+                    {summary ? (
+                      <p className="text-[11px] leading-snug text-ink">
+                        {summary}
+                      </p>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ol>
+          ) : null}
+        </section>
+      ) : null}
+
       {message.reasoning ? (
         <div className="rounded-[10px] border border-border-subtle bg-surface/60">
           <button

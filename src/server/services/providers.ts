@@ -78,6 +78,8 @@ function toRuntimeConfig(row: ProviderRow): LLMProviderConfig {
     baseUrl: row.baseUrl,
     apiKey,
     defaultModel: row.defaultModel,
+    supportsTools: row.supportsTools,
+    supportsVision: row.supportsVision,
   };
 }
 

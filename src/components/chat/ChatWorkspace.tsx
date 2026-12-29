@@ -412,6 +412,10 @@ export function ChatWorkspace({
           model: model.trim(),
           mode: initialConversation?.mode ?? "umum",
           attachmentIds: [],
+          timezone:
+            typeof Intl !== "undefined"
+              ? Intl.DateTimeFormat().resolvedOptions().timeZone
+              : undefined,
           editMessageId: params.editMessageId,
           regenerateMessageId: params.regenerateMessageId,
         }),
@@ -516,6 +520,79 @@ export function ChatWorkspace({
               ),
             );
           }
+        } else if (sse.event === "tool_result") {
+          const startId = `start-${String(payload.toolCallId ?? "")}`;
+          setMessages((prev) =>
+            prev.map((m) => {
+              if (m.id !== activeAssistantId) return m;
+              const matchedStart = (m.traces ?? []).find(
+                (t) => t.id === startId,
+              );
+              const newTrace = {
+                id: `${activeAssistantId}-${String(payload.toolCallId ?? Date.now())}-${String(payload.step ?? 0)}`,
+                messageId: activeAssistantId,
+                step: typeof payload.step === "number" ? payload.step : 1,
+                kind:
+                  payload.name === "search_documents" || payload.name === "rag_retrieval"
+                    ? ("retrieval" as const)
+                    : payload.ok === false
+                      ? ("error" as const)
+                      : ("tool_result" as const),
+                name: String(payload.name ?? "tool"),
+                input: matchedStart?.input ?? null,
+                output: {
+                  ok: payload.ok !== false,
+                  summary: String(payload.summary ?? ""),
+                },
+                durationMs:
+                  typeof payload.durationMs === "number" ? payload.durationMs : null,
+                createdAt: new Date().toISOString(),
+              };
+              return { ...m, traces: [...(m.traces ?? []), newTrace] };
+            }),
+          );
+        } else if (sse.event === "tool_start") {
+          const startedInput =
+            payload.input && typeof payload.input === "object"
+              ? (payload.input as Record<string, unknown>)
+              : null;
+          const startedTrace = {
+            id: `start-${String(payload.toolCallId ?? Date.now())}`,
+            messageId: activeAssistantId,
+            step: typeof payload.step === "number" ? payload.step : 1,
+            kind: "tool_call" as const,
+            name: String(payload.name ?? "tool"),
+            input: startedInput,
+            output: null,
+            durationMs: null,
+            createdAt: new Date().toISOString(),
+          };
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === activeAssistantId
+                ? { ...m, traces: [...(m.traces ?? []), startedTrace] }
+                : m,
+            ),
+          );
+        } else if (sse.event === "status") {
+          const statusTrace = {
+            id: `status-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            messageId: activeAssistantId,
+            step: typeof payload.step === "number" ? payload.step : 0,
+            kind: "status" as const,
+            name: String(payload.name ?? "status"),
+            input: null,
+            output: { message: String(payload.message ?? "") },
+            durationMs: null,
+            createdAt: new Date().toISOString(),
+          };
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === activeAssistantId
+                ? { ...m, traces: [...(m.traces ?? []), statusTrace] }
+                : m,
+            ),
+          );
         } else if (sse.event === "usage") {
           setMessages((prev) =>
             prev.map((m) =>

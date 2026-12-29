@@ -100,16 +100,20 @@ function mapAnthropicMessages(req: LLMRequest): {
     }
 
     if (msg.role === "tool") {
-      messages.push({
-        role: "user",
-        content: [
-          {
-            type: "tool_result",
-            tool_use_id: msg.toolCallId ?? "",
-            content: extractPlainText(msg.content),
-          },
-        ],
-      });
+      const toolResultBlock = {
+        type: "tool_result",
+        tool_use_id: msg.toolCallId ?? "",
+        content: extractPlainText(msg.content),
+      };
+      const prev = messages[messages.length - 1];
+      if (prev && prev.role === "user" && Array.isArray(prev.content)) {
+        (prev.content as Array<Record<string, unknown>>).push(toolResultBlock);
+      } else {
+        messages.push({
+          role: "user",
+          content: [toolResultBlock],
+        });
+      }
       continue;
     }
 

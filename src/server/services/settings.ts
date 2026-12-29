@@ -39,6 +39,23 @@ export async function getSettingValue<T extends Record<string, unknown>>(
   return (rows[0]?.value as Partial<T> | undefined) ?? null;
 }
 
+export async function setSettingValue(
+  key: string,
+  value: Record<string, unknown>,
+): Promise<void> {
+  const db = getDb();
+  await db
+    .insert(settings)
+    .values({ key, value })
+    .onConflictDoUpdate({
+      target: settings.key,
+      set: {
+        value,
+        updatedAt: new Date(),
+      },
+    });
+}
+
 export async function getProfileSettings(): Promise<ProfileSettings> {
   const raw = await getSettingValue<ProfileSettings & Record<string, unknown>>("profile");
   return {

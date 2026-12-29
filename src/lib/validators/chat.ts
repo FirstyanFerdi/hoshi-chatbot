@@ -71,6 +71,7 @@ export const chatRequestSchema = z
       .max(160, { error: "Nama model maksimal 160 karakter." }),
     mode: conversationModeSchema.default("umum"),
     attachmentIds: z.array(z.uuid({ error: "ID lampiran tidak valid." })).default([]),
+    timezone: z.string().trim().max(80).optional(),
     editMessageId: z.uuid({ error: "ID pesan edit tidak valid." }).optional(),
     regenerateMessageId: z
       .uuid({ error: "ID pesan ulangi tidak valid." })

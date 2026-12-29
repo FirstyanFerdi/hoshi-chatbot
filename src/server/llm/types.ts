@@ -19,6 +19,8 @@ export interface LLMProviderConfig {
   baseUrl: string;
   apiKey?: string | null;
   defaultModel?: string | null;
+  supportsTools?: boolean;
+  supportsVision?: boolean;
   timeoutMs?: number;
 }
 

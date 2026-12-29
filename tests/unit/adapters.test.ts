@@ -20,6 +20,7 @@ describe("LLM adapters dengan server tiruan lokal", () => {
   let baseUrl: string;
   let redirectTargetUrl: string;
   let redirectTargetHits = 0;
+  let lastAnthropicBody: Record<string, unknown> | null = null;
 
   beforeAll(async () => {
     redirectTarget = http.createServer((_req, res) => {
@@ -110,27 +111,38 @@ describe("LLM adapters dengan server tiruan lokal", () => {
       }
 
       if (url.pathname === "/anthropic/v1/messages") {
-        res.writeHead(200, { "Content-Type": "text/event-stream" });
-        res.write(
-          'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":15,"output_tokens":0}}}\n\n',
-        );
-        res.write(
-          'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hai Anthropic"}}\n\n',
-        );
-        res.write(
-          'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"tu_1","name":"current_time","input":{}}}\n\n',
-        );
-        res.write(
-          'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"tz\\":\\"Asia/Jakarta\\"}"}}\n\n',
-        );
-        res.write(
-          'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n',
-        );
-        res.write(
-          'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":9}}\n\n',
-        );
-        res.write('event: message_stop\ndata: {"type":"message_stop"}\n\n');
-        res.end();
+        let reqBody = "";
+        req.on("data", (chunk) => {
+          reqBody += chunk;
+        });
+        req.on("end", () => {
+          try {
+            lastAnthropicBody = JSON.parse(reqBody) as Record<string, unknown>;
+          } catch {
+            lastAnthropicBody = null;
+          }
+          res.writeHead(200, { "Content-Type": "text/event-stream" });
+          res.write(
+            'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":15,"output_tokens":0}}}\n\n',
+          );
+          res.write(
+            'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hai Anthropic"}}\n\n',
+          );
+          res.write(
+            'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"tu_1","name":"current_time","input":{}}}\n\n',
+          );
+          res.write(
+            'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"tz\\":\\"Asia/Jakarta\\"}"}}\n\n',
+          );
+          res.write(
+            'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n',
+          );
+          res.write(
+            'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":9}}\n\n',
+          );
+          res.write('event: message_stop\ndata: {"type":"message_stop"}\n\n');
+          res.end();
+        });
         return;
       }
 
@@ -232,6 +244,37 @@ describe("LLM adapters dengan server tiruan lokal", () => {
       },
       { type: "usage", inputTokens: 15, outputTokens: 9 },
       { type: "done", finishReason: "tool_use" },
+    ]);
+
+    // Pastikan hasil tool paralel digabung ke satu pesan role "user"
+    await collect(
+      adapter.stream(cfg, {
+        model: "mock-claude",
+        messages: [
+          { role: "user", content: "Hitung dan cek jam" },
+          {
+            role: "assistant",
+            content: "",
+            toolCalls: [
+              { id: "t1", name: "calculator", arguments: '{"expression":"2+2"}' },
+              { id: "t2", name: "current_time", arguments: "{}" },
+            ],
+          },
+          { role: "tool", toolCallId: "t1", name: "calculator", content: '{"result":4}' },
+          { role: "tool", toolCallId: "t2", name: "current_time", content: '{"iso":"2026-01-01"}' },
+        ],
+      }),
+    );
+    const sentMessages = lastAnthropicBody?.messages as Array<{
+      role: string;
+      content: unknown;
+    }>;
+    expect(sentMessages).toHaveLength(3);
+    expect(sentMessages[2]?.role).toBe("user");
+    expect(Array.isArray(sentMessages[2]?.content)).toBe(true);
+    expect(sentMessages[2]?.content).toEqual([
+      { type: "tool_result", tool_use_id: "t1", content: '{"result":4}' },
+      { type: "tool_result", tool_use_id: "t2", content: '{"iso":"2026-01-01"}' },
     ]);
   });
 

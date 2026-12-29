@@ -16,6 +16,7 @@ import {
   Search,
   Settings,
   Trash2,
+  Wrench,
   X,
 } from "lucide-react";
 import type { ConversationSummary } from "@/server/services/conversations";
@@ -138,6 +139,12 @@ export function AppShell({
       label: "Projects",
       icon: Folder,
       active: pathname.startsWith("/projects"),
+    },
+    {
+      href: "/tools",
+      label: "Tools",
+      icon: Wrench,
+      active: pathname.startsWith("/tools"),
     },
     {
       href: "/settings",

@@ -8,9 +8,23 @@ import { getDb } from "@/server/db/client";
 import {
   conversations,
   messages,
+  traces,
   usageLogs,
   type MessageSource,
 } from "@/server/db/schema";
+import type { AgentTraceEntry } from "@/server/agent/loop";
+
+export interface TraceDTO {
+  id: string;
+  messageId: string;
+  step: number;
+  kind: "tool_call" | "tool_result" | "retrieval" | "reasoning" | "status" | "error";
+  name: string;
+  input: Record<string, unknown> | null;
+  output: Record<string, unknown> | null;
+  durationMs: number | null;
+  createdAt: string;
+}
 
 export interface ConversationSummary {
   id: string;
@@ -34,6 +48,7 @@ export interface MessageDTO {
   compareGroupId: string | null;
   compareSlot: "a" | "b" | null;
   sources: MessageSource[] | null;
+  traces?: TraceDTO[];
   inputTokens?: number;
   outputTokens?: number;
   latencyMs?: number;
@@ -61,6 +76,7 @@ function toConversationSummary(row: typeof conversations.$inferSelect): Conversa
 function toMessageDTO(
   row: typeof messages.$inferSelect,
   usage?: { inputTokens: number; outputTokens: number; latencyMs: number },
+  msgTraces?: TraceDTO[],
 ): MessageDTO {
   return {
     id: row.id,
@@ -73,6 +89,7 @@ function toMessageDTO(
     compareGroupId: row.compareGroupId,
     compareSlot: row.compareSlot,
     sources: row.sources,
+    traces: msgTraces ?? [],
     inputTokens: usage?.inputTokens,
     outputTokens: usage?.outputTokens,
     latencyMs: usage?.latencyMs,
@@ -149,22 +166,26 @@ export async function getConversationWithMessages(
     string,
     { inputTokens: number; outputTokens: number; latencyMs: number }
   >();
+  const traceMap = new Map<string, TraceDTO[]>();
 
   if (msgRows.length > 0) {
-    const usageRows = await db
-      .select({
-        messageId: usageLogs.messageId,
-        inputTokens: usageLogs.inputTokens,
-        outputTokens: usageLogs.outputTokens,
-        latencyMs: usageLogs.latencyMs,
-      })
-      .from(usageLogs)
-      .where(
-        inArray(
-          usageLogs.messageId,
-          msgRows.map((m) => m.id),
-        ),
-      );
+    const msgIds = msgRows.map((m) => m.id);
+    const [usageRows, traceRows] = await Promise.all([
+      db
+        .select({
+          messageId: usageLogs.messageId,
+          inputTokens: usageLogs.inputTokens,
+          outputTokens: usageLogs.outputTokens,
+          latencyMs: usageLogs.latencyMs,
+        })
+        .from(usageLogs)
+        .where(inArray(usageLogs.messageId, msgIds)),
+      db
+        .select()
+        .from(traces)
+        .where(inArray(traces.messageId, msgIds))
+        .orderBy(asc(traces.step), asc(traces.createdAt)),
+    ]);
 
     for (const u of usageRows) {
       if (u.messageId) {
@@ -175,11 +196,29 @@ export async function getConversationWithMessages(
         });
       }
     }
+
+    for (const t of traceRows) {
+      const list = traceMap.get(t.messageId) ?? [];
+      list.push({
+        id: t.id,
+        messageId: t.messageId,
+        step: t.step,
+        kind: t.kind,
+        name: t.name,
+        input: t.input,
+        output: t.output,
+        durationMs: t.durationMs,
+        createdAt: t.createdAt.toISOString(),
+      });
+      traceMap.set(t.messageId, list);
+    }
   }
 
   return {
     ...toConversationSummary(conv),
-    messages: msgRows.map((m) => toMessageDTO(m, usageMap.get(m.id))),
+    messages: msgRows.map((m) =>
+      toMessageDTO(m, usageMap.get(m.id), traceMap.get(m.id)),
+    ),
   };
 }
 
@@ -288,6 +327,25 @@ export async function updateMessage(
       updatedAt: new Date(),
     })
     .where(eq(messages.id, id));
+}
+
+export async function saveMessageTraces(
+  messageId: string,
+  entries: AgentTraceEntry[],
+): Promise<void> {
+  if (entries.length === 0) return;
+  const db = getDb();
+  await db.insert(traces).values(
+    entries.map((entry) => ({
+      messageId,
+      step: entry.step,
+      kind: entry.kind,
+      name: entry.name,
+      input: entry.input,
+      output: entry.output,
+      durationMs: entry.durationMs,
+    })),
+  );
 }
 
 export async function getOrderedMessages(conversationId: string) {
