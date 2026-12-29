@@ -1,0 +1,20 @@
+[
+  { "question": "Apa saja empat elemen dalam kerangka kerja PEAS?", "expectedPage": 1 },
+  { "question": "Apa perbedaan sensor dan aktuator pada chatbot akademik?", "expectedPage": 1 },
+  { "question": "Bagaimana cara mendefinisikan agen cerdas secara umum?", "expectedPage": 1 },
+  { "question": "Bagaimana cara kerja agen refleks sederhana?", "expectedPage": 2 },
+  { "question": "Apa fungsi status internal pada model-based reflex agent?", "expectedPage": 2 },
+  { "question": "Jenis agen apa yang memaksimalkan fungsi utilitas?", "expectedPage": 2 },
+  { "question": "Apa rumus fungsi evaluasi f(n) pada algoritma A*?", "expectedPage": 3 },
+  { "question": "Kapan suatu heuristik disebut admissible?", "expectedPage": 3 },
+  { "question": "Sebutkan contoh heuristik pada grid dua dimensi.", "expectedPage": 3 },
+  { "question": "Apa itu aturan inferensi Modus Ponens?", "expectedPage": 4 },
+  { "question": "Mengapa rumus logika diubah ke bentuk Conjunctive Normal Form (CNF)?", "expectedPage": 4 },
+  { "question": "Bagaimana cara algoritma resolusi membuktikan pernyataan dengan refutasi?", "expectedPage": 4 },
+  { "question": "Apa perbedaan supervised learning dan unsupervised learning?", "expectedPage": 5 },
+  { "question": "Algoritma apa yang digunakan untuk clustering tanpa label?", "expectedPage": 5 },
+  { "question": "Bagaimana reinforcement learning melatih seorang agen?", "expectedPage": 5 },
+  { "question": "Apa fungsi awalan passage: dan query: pada model multilingual-e5-small?", "expectedPage": 6 },
+  { "question": "Berapa dimensi vektor embedding yang dihasilkan oleh multilingual-e5-small?", "expectedPage": 6 },
+  { "question": "Bagaimana rumus cosine similarity dan indeks apa yang dipakai di pgvector?", "expectedPage": 6 }
+]

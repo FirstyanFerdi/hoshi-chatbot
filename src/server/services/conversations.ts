@@ -275,6 +275,7 @@ export async function updateMessage(
   patch: {
     content?: string;
     status?: "streaming" | "completed" | "stopped" | "error";
+    sources?: MessageSource[] | null;
   },
 ): Promise<void> {
   const db = getDb();
@@ -283,6 +284,7 @@ export async function updateMessage(
     .set({
       ...(patch.content !== undefined ? { content: patch.content } : {}),
       ...(patch.status !== undefined ? { status: patch.status } : {}),
+      ...(patch.sources !== undefined ? { sources: patch.sources } : {}),
       updatedAt: new Date(),
     })
     .where(eq(messages.id, id));

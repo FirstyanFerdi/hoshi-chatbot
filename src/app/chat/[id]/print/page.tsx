@@ -84,7 +84,23 @@ export default async function ConversationPrintPage({ params }: PrintPageProps) 
                     {message.content}
                   </p>
                 ) : (
-                  <MarkdownRenderer content={message.content || "_(kosong)_"} />
+                  <>
+                    <MarkdownRenderer content={message.content || "_(kosong)_"} />
+                    {message.sources && message.sources.length > 0 ? (
+                      <div className="mt-3 border-t border-border-subtle pt-2 text-[11px] text-muted">
+                        <p className="font-semibold text-ink">Sumber:</p>
+                        <ul className="mt-1 space-y-0.5">
+                          {message.sources.map((s) => (
+                            <li key={s.chunkId}>
+                              [{s.index}] {s.filename}
+                              {s.page ? `, hlm. ${s.page}` : ""} (skor{" "}
+                              {s.score.toFixed(2)})
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </>
                 )}
               </section>
             ))

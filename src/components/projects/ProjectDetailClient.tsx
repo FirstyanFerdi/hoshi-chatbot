@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   CheckCircle2,
-  FileText,
   Folder,
   Loader2,
   MessageSquare,
@@ -14,6 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { DocumentPanel } from "@/components/documents/DocumentPanel";
 import { AppShell } from "@/components/layout/AppShell";
 import {
   PROJECT_STATUS_LABELS,
@@ -451,26 +451,8 @@ export function ProjectDetailClient({
         </section>
 
         <section className="rounded-[14px] border border-border-subtle bg-card p-5">
-          <h2 className="text-[16px] font-semibold text-ink">
-            Dokumen ({project.documents.length})
-          </h2>
-          {project.documents.length === 0 ? (
-            <p className="mt-2 text-[13px] text-muted">
-              Belum ada dokumen. Unggah PDF/DOCX/TXT/MD untuk RAG akan tersedia pada Fase 4.
-            </p>
-          ) : (
-            <ul className="mt-3 divide-y divide-border-subtle">
-              {project.documents.map((doc) => (
-                <li
-                  key={doc.id}
-                  className="flex items-center gap-2 py-2 text-[13px] text-ink"
-                >
-                  <FileText className="h-4 w-4 text-muted" aria-hidden="true" />
-                  <span className="truncate">{doc.filename}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+          <h2 className="mb-3 text-[16px] font-semibold text-ink">Dokumen Project</h2>
+          <DocumentPanel projectId={project.id} />
         </section>
       </div>
     </AppShell>

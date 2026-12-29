@@ -3,6 +3,11 @@ import { apiError, requireSameOrigin } from "@/lib/api-response";
 import { chatRequestSchema } from "@/lib/validators/chat";
 import { getLLMAdapter } from "@/server/llm/registry";
 import {
+  buildRagPromptAppendix,
+  searchRelevantChunks,
+} from "@/server/rag/retrieval";
+import type { MessageSource } from "@/server/db/schema";
+import {
   buildContextMessages,
   estimateTokens,
   generateConversationTitle,
@@ -67,6 +72,7 @@ export async function POST(request: NextRequest) {
   const profile = await getProfileSettings();
 
   let conversationId = input.conversationId;
+  let activeProjectId: string | null = input.projectId ?? null;
   let title = "Percakapan Baru";
   let userMessageId = "";
   let historyForContext: Array<{
@@ -85,12 +91,14 @@ export async function POST(request: NextRequest) {
         mode: input.mode,
       });
       conversationId = created.id;
+      activeProjectId = created.projectId;
     } else {
       const existing = await getConversationById(conversationId);
       if (!existing) {
         return apiError("NOT_FOUND", "Percakapan tidak ditemukan.", 404);
       }
       title = existing.title;
+      activeProjectId = existing.projectId;
       await updateConversation(conversationId, {
         providerId: input.providerId,
         model: input.model,
@@ -181,8 +189,33 @@ export async function POST(request: NextRequest) {
     return apiError("DB_ERROR", "Gagal membuat entri jawaban di database.", 500);
   }
 
+  const latestUserQuery =
+    [...historyForContext].reverse().find((m) => m.role === "user")?.content ?? "";
+
+  let retrievedSources: MessageSource[] = [];
+  let ragAppendix = "";
+  if (latestUserQuery) {
+    try {
+      const retrieved = await searchRelevantChunks({
+        query: latestUserQuery,
+        projectId: activeProjectId,
+        conversationId,
+      });
+      retrievedSources = retrieved.map((r) => r.source);
+      ragAppendix = buildRagPromptAppendix(retrieved);
+    } catch {
+      // Jika retrieval gagal sementara (mis. model belum terunduh saat offline), chat tetap berjalan tanpa memutus UX.
+      retrievedSources = [];
+      ragAppendix = "";
+    }
+  }
+
+  const effectiveSystemPrompt = ragAppendix
+    ? `${profile.systemPrompt}\n\n${ragAppendix}`
+    : profile.systemPrompt;
+
   const context = buildContextMessages({
-    systemPrompt: profile.systemPrompt,
+    systemPrompt: effectiveSystemPrompt,
     messages: historyForContext,
     reserveForOutput: Math.min(profile.maxTokens, 2048),
   });
@@ -231,6 +264,10 @@ export async function POST(request: NextRequest) {
           model: input.model,
           summarizedCount: context.summarizedCount,
         });
+
+        if (retrievedSources.length > 0) {
+          safeEnqueue("sources", { sources: retrievedSources });
+        }
 
         for await (const event of adapter.stream(
           { ...providerCfg, timeoutMs: 60_000 },
@@ -297,6 +334,7 @@ export async function POST(request: NextRequest) {
           await updateMessage(assistantMessage.id, {
             content: accumulated,
             status: finalStatus,
+            sources: retrievedSources.length > 0 ? retrievedSources : null,
           });
           await logUsage({
             messageId: assistantMessage.id,

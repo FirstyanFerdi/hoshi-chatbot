@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { DocumentPanel } from "@/components/documents/DocumentPanel";
 import { AppShell } from "@/components/layout/AppShell";
 import { HealthBadge } from "@/components/layout/HealthBadge";
 import { HoshiLogo } from "@/components/layout/HoshiLogo";
@@ -504,6 +505,17 @@ export function ChatWorkspace({
                 : m,
             ),
           );
+        } else if (sse.event === "sources") {
+          const sources = Array.isArray(payload.sources)
+            ? (payload.sources as MessageDTO["sources"])
+            : null;
+          if (sources) {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === activeAssistantId ? { ...m, sources } : m,
+              ),
+            );
+          }
         } else if (sse.event === "usage") {
           setMessages((prev) =>
             prev.map((m) =>
@@ -781,11 +793,11 @@ export function ChatWorkspace({
 
       <section className="space-y-2 border-b border-border-subtle pb-4">
         <h3 className="text-[12px] font-medium text-muted">Dokumen</h3>
-        <p className="text-[12px] leading-relaxed text-muted">
-          {activeProject && activeProject.documentCount > 0
-            ? `${activeProject.documentCount} dokumen terhubung ke project.`
-            : "Belum ada dokumen. Unggah PDF/DOCX/TXT/MD hadir di Fase 4."}
-        </p>
+        <DocumentPanel
+          projectId={projectId}
+          conversationId={conversationId}
+          compact
+        />
       </section>
 
       <section className="space-y-2 border-b border-border-subtle pb-4">

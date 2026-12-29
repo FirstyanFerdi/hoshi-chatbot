@@ -12,7 +12,8 @@ export function estimateTokens(text: string): number {
 export function generateConversationTitle(firstMessage: string): string {
   const cleaned = firstMessage
     .replace(/```[\s\S]*?```/g, " [kode] ")
-    .replace(/[#>*_`~[\]()]/g, " ")
+    .replace(/^[#>\s]+/gm, "")
+    .replace(/[*_`~]/g, "")
     .replace(/\s+/g, " ")
     .trim();
 

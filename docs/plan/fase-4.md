@@ -1,10 +1,11 @@
 # Fase 4: RAG
 
 ## Tugas
-- [ ] Unggah, ekstraksi, chunking, embedding, retrieval, sitasi
-- [ ] Skrip evaluasi hit@5 dan MRR
+- [x] Unggah, ekstraksi, chunking, embedding, retrieval, sitasi
+- [x] Skrip evaluasi hit@5 dan MRR
 
 ## Penutup
-- [ ] lint, typecheck, test lulus
-- [ ] PROGRESS.md diperbarui
+- [x] lint, typecheck, test lulus (dijalankan di `node:22-slim`)
+- [x] PROGRESS.md diperbarui
+- [x] commit lokal selesai (tanpa `.env`/secret)
 - [ ] laporkan dan minta persetujuan

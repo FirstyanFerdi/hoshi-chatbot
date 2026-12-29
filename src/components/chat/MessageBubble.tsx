@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  FileText,
   Loader2,
   Pencil,
   RotateCcw,
@@ -36,6 +37,7 @@ export function MessageBubble({
   const [draft, setDraft] = useState(message.content);
   const [copied, setCopied] = useState(false);
   const [reasoningOpen, setReasoningOpen] = useState(false);
+  const [expandedSource, setExpandedSource] = useState<number | null>(null);
 
   async function handleCopyMessage() {
     try {
@@ -185,6 +187,61 @@ export function MessageBubble({
               "Gagal memperoleh jawaban lengkap dari provider."}
           </span>
         </div>
+      ) : null}
+
+      {message.sources && message.sources.length > 0 ? (
+        <section
+          aria-label="Sumber referensi"
+          className="space-y-1.5 border-t border-border-subtle pt-2.5"
+        >
+          <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-muted">
+            Sumber Referensi ({message.sources.length})
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {message.sources.map((source) => {
+              const isOpen = expandedSource === source.index;
+              return (
+                <button
+                  key={source.chunkId}
+                  type="button"
+                  onClick={() =>
+                    setExpandedSource(isOpen ? null : source.index)
+                  }
+                  className={`inline-flex items-center gap-1 rounded-[10px] border px-2.5 py-1 text-left text-[11px] leading-snug transition-colors ${
+                    isOpen
+                      ? "border-accent bg-accent/15 font-medium text-ink"
+                      : "border-border bg-surface text-ink hover:border-accent"
+                  }`}
+                >
+                  <FileText className="h-3 w-3 shrink-0 text-accent" aria-hidden="true" />
+                  <span>
+                    [{source.index}] {source.filename}
+                    {source.page ? `, hlm. ${source.page}` : ""} ·{" "}
+                    {source.score.toFixed(2)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {expandedSource !== null ? (() => {
+            const active = message.sources.find(
+              (s) => s.index === expandedSource,
+            );
+            if (!active) return null;
+            return (
+              <div className="rounded-[8px] border border-border-subtle bg-surface/70 px-3 py-2 text-[12px] text-ink">
+                <p className="mb-1 text-[11px] font-medium text-muted">
+                  [{active.index}] {active.filename}
+                  {active.page ? `, hlm. ${active.page}` : ""} (skor{" "}
+                  {active.score.toFixed(3)})
+                </p>
+                <p className="whitespace-pre-wrap leading-relaxed">
+                  {active.snippet}
+                </p>
+              </div>
+            );
+          })() : null}
+        </section>
       ) : null}
 
       {message.status !== "streaming" ? (
