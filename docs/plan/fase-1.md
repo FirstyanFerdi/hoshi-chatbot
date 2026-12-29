@@ -1,11 +1,12 @@
 # Fase 1: Provider
 
 ## Tugas
-- [ ] Enkripsi key, CRUD provider, halaman Settings dan preset
-- [ ] Tiga adapter: test, daftar model, streaming
-- [ ] Test dengan server tiruan
+- [x] Enkripsi key, CRUD provider, halaman Settings dan preset
+- [x] Tiga adapter: test, daftar model, streaming
+- [x] Test dengan server tiruan
 
 ## Penutup
-- [ ] lint, typecheck, test lulus
-- [ ] PROGRESS.md diperbarui
+- [x] lint, typecheck, test lulus (dijalankan di `node:22-slim`)
+- [x] PROGRESS.md diperbarui
+- [x] commit lokal selesai (tanpa `.env`/secret)
 - [ ] laporkan dan minta persetujuan

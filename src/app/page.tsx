@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { HealthBadge } from "@/components/layout/HealthBadge";
 import { HoshiLogo } from "@/components/layout/HoshiLogo";
@@ -12,18 +13,17 @@ export default function HomePage() {
             className="inline-block h-2 w-2 rounded-full bg-success"
             aria-hidden="true"
           />
-          Fase 0 · Fondasi
+          Fase 1 · Provider LLM
         </p>
         <p className="text-[12px] leading-relaxed text-muted">
-          Kerangka aplikasi, token desain, tipografi, validasi environment,
-          skema PostgreSQL + pgvector, dan endpoint kesehatan aktif.
+          Enkripsi API key AES-256-GCM, CRUD provider dengan preset, dan 3
+          adapter (OpenAI-compatible, Anthropic, Gemini) telah aktif.
         </p>
       </section>
 
       <section className="space-y-2 border-b border-border-subtle pb-4">
         <h3 className="text-[12px] font-medium text-muted">Tahap Berikutnya</h3>
         <ul className="space-y-1.5 text-[12px] text-ink">
-          <li>· Fase 1: Provider &amp; enkripsi API key</li>
           <li>· Fase 2: Chat streaming SSE &amp; riwayat</li>
           <li>· Fase 3: Projects, pencarian, ekspor</li>
           <li>· Fase 4: RAG lokal &amp; sitasi halaman</li>
@@ -67,7 +67,7 @@ export default function HomePage() {
       <div className="mx-auto flex max-w-[720px] flex-col gap-4 py-4 md:py-8">
         <div className="flex justify-end">
           <div className="max-w-[85%] rounded-[14px] rounded-br-[4px] bg-accent px-4 py-3 text-[14px] font-semibold text-card">
-            Selamat datang di HOSHI. Fondasi proyek siap dijalankan.
+            Selamat datang di HOSHI. Tambahkan provider LLM di Settings untuk bersiap ke Fase 2.
           </div>
         </div>
 
@@ -78,13 +78,20 @@ export default function HomePage() {
           </div>
 
           <h1 className="text-[20px] font-semibold text-ink">
-            Fondasi Chatbot Multi-LLM Lokal
+            Siapkan Provider Multi-LLM Anda
           </h1>
           <p className="mt-2 text-[14px] leading-relaxed text-muted">
-            HOSHI (ホシ) dirancang untuk mendukung banyak provider LLM, membaca
-            dokumen secara lokal (RAG), menjalankan agent tools, dan menampilkan
-            jejak proses nyata di antarmuka.
+            HOSHI (ホシ) mendukung OpenAI-compatible (OpenAI, OpenRouter, Groq,
+            DeepSeek, Ollama, LM Studio), Anthropic Messages, dan Google Gemini.
           </p>
+          <div className="mt-4">
+            <Link
+              href="/settings"
+              className="inline-flex items-center rounded-[10px] bg-accent px-4 py-2 text-[14px] font-semibold text-card transition-opacity hover:opacity-90"
+            >
+              Buka Settings Provider
+            </Link>
+          </div>
 
           <dl className="mt-5 grid gap-3 border-t border-border-subtle pt-4 text-[12px] sm:grid-cols-2">
             <div>

@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Gauge,
   Menu,
   MessageSquare,
   PanelRight,
+  Settings,
   X,
 } from "lucide-react";
 import { HoshiLogo } from "./HoshiLogo";
@@ -28,11 +30,22 @@ export function AppShell({
   usagePercent = 0,
   usageLabel = "0 token",
 }: AppShellProps) {
+  const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [detailsDrawerOpen, setDetailsDrawerOpen] = useState(false);
 
   const clampedUsage = Math.max(0, Math.min(100, usagePercent));
+
+  const navItems = [
+    { href: "/", label: "Chat", icon: MessageSquare, active: pathname === "/" },
+    {
+      href: "/settings",
+      label: "Settings",
+      icon: Settings,
+      active: pathname.startsWith("/settings"),
+    },
+  ];
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -68,15 +81,28 @@ export function AppShell({
         </div>
 
         <nav aria-label="Navigasi utama" className="space-y-1">
-          <Link
-            href="/"
-            onClick={() => setSidebarOpen(false)}
-            aria-current="page"
-            className="flex items-center gap-3 rounded-[10px] bg-accent-soft px-3 py-2.5 text-[14px] font-medium text-accent transition-colors"
-          >
-            <MessageSquare className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="text-sidebar-fg">Chat</span>
-          </Link>
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setSidebarOpen(false)}
+                aria-current={item.active ? "page" : undefined}
+                className={`flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-[14px] font-medium transition-colors ${
+                  item.active
+                    ? "bg-accent-soft text-sidebar-fg"
+                    : "text-sidebar-muted hover:bg-sidebar-border/60 hover:text-sidebar-fg"
+                }`}
+              >
+                <Icon
+                  className={`h-4 w-4 shrink-0 ${item.active ? "text-accent" : "text-sidebar-muted"}`}
+                  aria-hidden="true"
+                />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
         </nav>
 
         <p className="mt-6 px-3 text-[12px] leading-relaxed text-sidebar-muted">
