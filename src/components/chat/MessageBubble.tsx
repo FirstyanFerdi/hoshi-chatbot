@@ -107,7 +107,20 @@ export function MessageBubble({
     }
 
     return (
-      <div className="group flex flex-col items-end gap-1">
+      <div className="group flex flex-col items-end gap-1.5">
+        {message.attachments && message.attachments.length > 0 ? (
+          <div className="flex max-w-[85%] flex-wrap justify-end gap-2">
+            {message.attachments.map((att) => (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                key={att.id}
+                src={att.url}
+                alt={att.filename}
+                className="max-h-48 max-w-[220px] rounded-[10px] border border-border bg-card object-cover"
+              />
+            ))}
+          </div>
+        ) : null}
         <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[14px] rounded-br-[4px] bg-accent px-4 py-3 text-[14px] font-semibold text-card">
           {message.content}
         </div>
@@ -139,6 +152,16 @@ export function MessageBubble({
 
   return (
     <article className="space-y-2 rounded-[14px] border border-border-subtle bg-card p-4 md:p-5">
+      {message.compareSlot ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-1.5 text-[11px]">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+            <span className="rounded bg-surface px-1.5 py-0.5 uppercase tracking-[0.06em] text-accent">
+              Model {message.compareSlot.toUpperCase()}
+            </span>
+            {message.model ? <span className="text-muted">{message.model}</span> : null}
+          </span>
+        </div>
+      ) : null}
       {visibleTraces.length > 0 ? (
         <section
           aria-label="Jejak proses"

@@ -100,6 +100,31 @@ export const chatRequestSchema = z
     }
   });
 
+export const compareTargetSchema = z.object({
+  providerId: z.uuid({ error: "Pilih provider untuk kedua slot." }),
+  model: z
+    .string({ error: "Nama model wajib diisi." })
+    .trim()
+    .min(1, { error: "Nama model tidak boleh kosong." })
+    .max(160, { error: "Nama model maksimal 160 karakter." }),
+});
+
+export const compareChatRequestSchema = z.object({
+  conversationId: z.uuid({ error: "ID percakapan tidak valid." }).optional(),
+  projectId: z.uuid({ error: "ID project tidak valid." }).nullable().optional(),
+  content: z
+    .string({ error: "Pesan tidak boleh kosong." })
+    .trim()
+    .min(1, { error: "Pesan tidak boleh kosong." })
+    .max(32_000, { error: "Pesan terlalu panjang (maksimal 32.000 karakter)." }),
+  mode: conversationModeSchema.default("umum"),
+  attachmentIds: z.array(z.uuid({ error: "ID lampiran tidak valid." })).default([]),
+  timezone: z.string().trim().max(80).optional(),
+  slotA: compareTargetSchema,
+  slotB: compareTargetSchema,
+});
+
 export type CreateConversationInput = z.infer<typeof createConversationSchema>;
 export type UpdateConversationInput = z.infer<typeof updateConversationSchema>;
 export type ChatRequestInput = z.infer<typeof chatRequestSchema>;
+export type CompareChatRequestInput = z.infer<typeof compareChatRequestSchema>;

@@ -6,12 +6,14 @@ import type {
 } from "@/lib/validators/chat";
 import { getDb } from "@/server/db/client";
 import {
+  attachments,
   conversations,
   messages,
   traces,
   usageLogs,
   type MessageSource,
 } from "@/server/db/schema";
+import type { AttachmentDTO } from "./attachments";
 import type { AgentTraceEntry } from "@/server/agent/loop";
 
 export interface TraceDTO {
@@ -48,6 +50,7 @@ export interface MessageDTO {
   compareGroupId: string | null;
   compareSlot: "a" | "b" | null;
   sources: MessageSource[] | null;
+  attachments?: AttachmentDTO[];
   traces?: TraceDTO[];
   inputTokens?: number;
   outputTokens?: number;
@@ -77,6 +80,7 @@ function toMessageDTO(
   row: typeof messages.$inferSelect,
   usage?: { inputTokens: number; outputTokens: number; latencyMs: number },
   msgTraces?: TraceDTO[],
+  msgAttachments?: AttachmentDTO[],
 ): MessageDTO {
   return {
     id: row.id,
@@ -89,6 +93,7 @@ function toMessageDTO(
     compareGroupId: row.compareGroupId,
     compareSlot: row.compareSlot,
     sources: row.sources,
+    attachments: msgAttachments ?? [],
     traces: msgTraces ?? [],
     inputTokens: usage?.inputTokens,
     outputTokens: usage?.outputTokens,
@@ -167,10 +172,11 @@ export async function getConversationWithMessages(
     { inputTokens: number; outputTokens: number; latencyMs: number }
   >();
   const traceMap = new Map<string, TraceDTO[]>();
+  const attachmentMap = new Map<string, AttachmentDTO[]>();
 
   if (msgRows.length > 0) {
     const msgIds = msgRows.map((m) => m.id);
-    const [usageRows, traceRows] = await Promise.all([
+    const [usageRows, traceRows, attachmentRows] = await Promise.all([
       db
         .select({
           messageId: usageLogs.messageId,
@@ -185,6 +191,11 @@ export async function getConversationWithMessages(
         .from(traces)
         .where(inArray(traces.messageId, msgIds))
         .orderBy(asc(traces.step), asc(traces.createdAt)),
+      db
+        .select()
+        .from(attachments)
+        .where(inArray(attachments.messageId, msgIds))
+        .orderBy(asc(attachments.createdAt)),
     ]);
 
     for (const u of usageRows) {
@@ -212,12 +223,32 @@ export async function getConversationWithMessages(
       });
       traceMap.set(t.messageId, list);
     }
+
+    for (const a of attachmentRows) {
+      if (!a.messageId) continue;
+      const list = attachmentMap.get(a.messageId) ?? [];
+      list.push({
+        id: a.id,
+        messageId: a.messageId,
+        filename: a.filename,
+        mime: a.mime,
+        size: a.size,
+        url: `/api/attachments/${a.id}`,
+        createdAt: a.createdAt.toISOString(),
+      });
+      attachmentMap.set(a.messageId, list);
+    }
   }
 
   return {
     ...toConversationSummary(conv),
     messages: msgRows.map((m) =>
-      toMessageDTO(m, usageMap.get(m.id), traceMap.get(m.id)),
+      toMessageDTO(
+        m,
+        usageMap.get(m.id),
+        traceMap.get(m.id),
+        attachmentMap.get(m.id),
+      ),
     ),
   };
 }
@@ -283,6 +314,8 @@ export async function createMessage(params: {
   status: "streaming" | "completed" | "stopped" | "error";
   providerId?: string | null;
   model?: string | null;
+  compareGroupId?: string | null;
+  compareSlot?: "a" | "b" | null;
 }): Promise<typeof messages.$inferSelect> {
   const db = getDb();
   const [created] = await db
@@ -294,6 +327,8 @@ export async function createMessage(params: {
       status: params.status,
       providerId: params.providerId ?? null,
       model: params.model ?? null,
+      compareGroupId: params.compareGroupId ?? null,
+      compareSlot: params.compareSlot ?? null,
     })
     .returning();
 

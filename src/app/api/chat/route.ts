@@ -15,6 +15,11 @@ import {
   generateConversationTitle,
 } from "@/server/services/context";
 import {
+  getAttachmentsByIds,
+  linkAttachmentsToMessage,
+  loadAttachmentImageParts,
+} from "@/server/services/attachments";
+import {
   createConversation,
   createMessage,
   deleteMessagesFrom,
@@ -25,8 +30,10 @@ import {
   updateMessage,
 } from "@/server/services/conversations";
 import { listDocuments } from "@/server/services/documents";
+import { composeSystemPrompt } from "@/server/services/modes";
 import { getProviderRuntimeConfig } from "@/server/services/providers";
 import { getProfileSettings } from "@/server/services/settings";
+import { getEnabledSkillsForProject } from "@/server/services/skills";
 import { logUsage } from "@/server/services/usage";
 
 export const dynamic = "force-dynamic";
@@ -71,6 +78,26 @@ export async function POST(request: NextRequest) {
 
   if (!providerCfg) {
     return apiError("NOT_FOUND", "Provider tidak ditemukan.", 404);
+  }
+
+  // Validasi lampiran gambar dan dukungan vision provider sebelum menulis pesan ke DB.
+  const uniqueAttachmentIds = Array.from(new Set(input.attachmentIds));
+  if (uniqueAttachmentIds.length > 0) {
+    if (providerCfg.supportsVision !== true) {
+      return apiError(
+        "VISION_NOT_SUPPORTED",
+        "Provider/model yang dipilih tidak mendukung pembacaan gambar. Aktifkan 'Dukung Vision' pada provider yang kompatibel di Settings atau hapus lampiran gambar.",
+        400,
+      );
+    }
+    const foundAttachments = await getAttachmentsByIds(uniqueAttachmentIds);
+    if (foundAttachments.length !== uniqueAttachmentIds.length) {
+      return apiError(
+        "ATTACHMENT_NOT_FOUND",
+        "Sebagian lampiran gambar tidak ditemukan. Silakan unggah ulang.",
+        400,
+      );
+    }
   }
 
   const profile = await getProfileSettings();
@@ -169,6 +196,10 @@ export async function POST(request: NextRequest) {
       });
       userMessageId = userMsg.id;
 
+      if (uniqueAttachmentIds.length > 0) {
+        await linkAttachmentsToMessage(uniqueAttachmentIds, userMessageId);
+      }
+
       historyForContext = [
         ...existingMessages.map((msg) => ({ role: msg.role, content: msg.content })),
         { role: "user", content: userContent },
@@ -266,15 +297,43 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const effectiveSystemPrompt = ragAppendix
-    ? `${profile.systemPrompt}\n\n${ragAppendix}`
-    : profile.systemPrompt;
+  const projectSkills = await getEnabledSkillsForProject(activeProjectId);
+
+  const effectiveSystemPrompt = composeSystemPrompt({
+    basePrompt: profile.systemPrompt,
+    displayName: profile.displayName,
+    mode: input.mode,
+    projectSkills,
+    ragAppendix,
+  });
 
   const context = buildContextMessages({
     systemPrompt: effectiveSystemPrompt,
     messages: historyForContext,
     reserveForOutput: Math.min(profile.maxTokens, 2048),
   });
+
+  let finalLoopMessages = context.messages;
+  if (uniqueAttachmentIds.length > 0) {
+    try {
+      const { content: multimodalContent } = await loadAttachmentImageParts(
+        uniqueAttachmentIds,
+        latestUserQuery,
+      );
+      if (Array.isArray(multimodalContent) && finalLoopMessages.length > 0) {
+        const updated = [...finalLoopMessages];
+        for (let i = updated.length - 1; i >= 0; i--) {
+          if (updated[i]?.role === "user") {
+            updated[i] = { role: "user", content: multimodalContent };
+            break;
+          }
+        }
+        finalLoopMessages = updated;
+      }
+    } catch {
+      return apiError("ATTACHMENT_READ_ERROR", "Gagal membaca lampiran gambar.", 500);
+    }
+  }
 
   const adapter = getLLMAdapter(providerCfg.type);
   const startTime = Date.now();
@@ -353,7 +412,7 @@ export async function POST(request: NextRequest) {
           providerCfg,
           model: input.model,
           systemPrompt: context.systemPrompt,
-          messages: context.messages,
+          messages: finalLoopMessages,
           temperature: profile.temperature,
           maxTokens: profile.maxTokens,
           tools: enabledTools,

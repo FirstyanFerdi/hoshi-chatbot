@@ -85,7 +85,7 @@ test("CRUD provider di /settings dengan server tiruan tanpa membocorkan API key"
 
     // Hapus provider dengan konfirmasi inline
     await page.getByRole("button", { name: "Hapus Mock Lokal Diubah" }).click();
-    await page.getByRole("button", { name: "Ya" }).click();
+    await page.getByRole("button", { name: "Ya", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Mock Lokal Diubah" })).toBeHidden();
   } finally {
     await new Promise<void>((resolve) => mockServer.close(() => resolve()));

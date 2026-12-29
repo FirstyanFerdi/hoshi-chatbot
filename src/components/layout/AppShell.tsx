@@ -4,9 +4,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  BarChart3,
   Check,
   Folder,
   Gauge,
+  Home,
   Loader2,
   Menu,
   MessageSquare,
@@ -16,6 +18,7 @@ import {
   Search,
   Settings,
   Trash2,
+  User,
   Wrench,
   X,
 } from "lucide-react";
@@ -129,6 +132,12 @@ export function AppShell({
 
   const navItems = [
     {
+      href: "/dashboard",
+      label: "Dashboard",
+      icon: Home,
+      active: pathname.startsWith("/dashboard"),
+    },
+    {
       href: "/",
       label: "Chat",
       icon: MessageSquare,
@@ -151,6 +160,21 @@ export function AppShell({
       label: "Settings",
       icon: Settings,
       active: pathname.startsWith("/settings"),
+    },
+  ];
+
+  const footerNavItems = [
+    {
+      href: "/profile",
+      label: "Profile",
+      icon: User,
+      active: pathname.startsWith("/profile"),
+    },
+    {
+      href: "/analytics",
+      label: "Analytics",
+      icon: BarChart3,
+      active: pathname.startsWith("/analytics"),
     },
   ];
 
@@ -443,32 +467,65 @@ export function AppShell({
         </div>
       </div>
 
-      <div className="mt-3 shrink-0 border-t border-sidebar-border pt-3">
-        <div className="flex items-center justify-between text-[12px] text-sidebar-muted">
-          <span className="inline-flex items-center gap-2 text-sidebar-fg">
-            <Gauge className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
-            Usage
-          </span>
-          <span aria-label={`Pemakaian kuota token ${clampedUsage}%`}>
-            {clampedUsage}%
-          </span>
-        </div>
-        <div
-          role="progressbar"
-          aria-valuenow={clampedUsage}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-label="Pemakaian kuota token"
-          className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-sidebar-border"
-        >
+      <div className="mt-3 shrink-0 space-y-2 border-t border-sidebar-border pt-3">
+        <nav aria-label="Menu akun dan analitik" className="space-y-0.5">
+          {footerNavItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setSidebarOpen(false)}
+                aria-current={item.active ? "page" : undefined}
+                className={`flex items-center gap-3 rounded-[10px] px-3 py-1.5 text-[13px] font-medium transition-colors ${
+                  item.active
+                    ? "bg-accent-soft text-sidebar-fg"
+                    : "text-sidebar-muted hover:bg-sidebar-border/60 hover:text-sidebar-fg"
+                }`}
+              >
+                <Icon
+                  className={`h-4 w-4 shrink-0 ${item.active ? "text-accent" : "text-sidebar-muted"}`}
+                  aria-hidden="true"
+                />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="border-t border-sidebar-border pt-2.5">
+          <div className="flex items-center justify-between text-[12px] text-sidebar-muted">
+            <span className="inline-flex items-center gap-2 text-sidebar-fg">
+              <Gauge className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
+              Usage
+            </span>
+            <span aria-label={`Pemakaian kuota token ${clampedUsage}%`}>
+              {clampedUsage}%
+            </span>
+          </div>
           <div
-            className="h-full rounded-full bg-sidebar-fg transition-all"
-            style={{ width: `${clampedUsage}%` }}
-          />
+            role="progressbar"
+            aria-valuenow={clampedUsage}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Pemakaian kuota token"
+            className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-sidebar-border"
+          >
+            <div
+              className={`h-full rounded-full transition-all ${
+                clampedUsage >= 100
+                  ? "bg-danger"
+                  : clampedUsage >= 80
+                    ? "bg-warning"
+                    : "bg-sidebar-fg"
+              }`}
+              style={{ width: `${clampedUsage}%` }}
+            />
+          </div>
+          <p className="mt-1.5 truncate text-[12px] text-sidebar-muted">
+            Kuota token · {usageLabel}
+          </p>
         </div>
-        <p className="mt-1.5 truncate text-[12px] text-sidebar-muted">
-          Kuota token · {usageLabel}
-        </p>
       </div>
     </div>
   );

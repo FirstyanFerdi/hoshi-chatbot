@@ -12,6 +12,7 @@ import rehypeHighlight from "rehype-highlight";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import { MermaidBlock } from "./MermaidBlock";
 
 interface MarkdownRendererProps {
   content: string;
@@ -66,6 +67,11 @@ function CodeBlock({ children }: ComponentPropsWithoutRef<"pre">) {
     if (match?.[1]) {
       language = match[1];
     }
+  }
+
+  if (language.toLowerCase() === "mermaid") {
+    const rawCode = extractText(children).replace(/\n$/, "");
+    return <MermaidBlock code={rawCode} />;
   }
 
   async function handleCopy() {

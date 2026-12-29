@@ -1,11 +1,16 @@
 import { AppShell } from "@/components/layout/AppShell";
 import { ProvidersManager } from "@/components/settings/ProvidersManager";
+import { SkillsManager } from "@/components/settings/SkillsManager";
+import { listAllSkills } from "@/server/services/skills";
 import { loadShellData } from "@/server/services/shell";
 
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
-  const { conversations, usage } = await loadShellData();
+  const [{ conversations, usage }, skills] = await Promise.all([
+    loadShellData(),
+    listAllSkills(),
+  ]);
 
   const detailsPanel = (
     <div className="space-y-5 text-[14px]">
@@ -55,6 +60,7 @@ export default async function SettingsPage() {
       conversations={conversations}
     >
       <ProvidersManager />
+      <SkillsManager initialSkills={skills} />
     </AppShell>
   );
 }
