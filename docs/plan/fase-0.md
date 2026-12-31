@@ -11,4 +11,4 @@
 - [x] lint, typecheck, test lulus (dijalankan di `node:22-slim` karena `npm` lokal host rusak)
 - [x] PROGRESS.md diperbarui
 - [x] commit lokal selesai (tanpa `.env`/secret)
-- [ ] laporkan dan minta persetujuan
+- [x] laporkan dan minta persetujuan

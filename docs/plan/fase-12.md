@@ -22,4 +22,4 @@ Menghadirkan antarmuka Data Agent yang selaras dengan design system HOSHI tanpa 
 ## Penutup
 - [x] lint, typecheck, test & E2E lulus + cek screenshot 1440px/390px
 - [x] PROGRESS.md diperbarui
-- [ ] laporkan dan minta persetujuan
+- [x] laporkan dan minta persetujuan

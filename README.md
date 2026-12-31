@@ -21,7 +21,7 @@ Dibangun sebagai tugas mata kuliah **Sistem Cerdas (Semester 7)**.
    - [Opsi B: Pengembangan Lokal (DB di Docker, App di Host)](#opsi-b-pengembangan-lokal-db-di-docker-app-di-host)
    - [Data Demo Opsional (Tanpa API Key)](#data-demo-opsional-tanpa-api-key)
 8. [Variabel Lingkungan (`.env`)](#variabel-lingkungan-env)
-9. [Konfigurasi Provider LLM (8 Preset)](#konfigurasi-provider-llm-8-preset)
+9. [Konfigurasi Provider LLM (10 Preset)](#konfigurasi-provider-llm-10-preset)
 10. [Struktur Direktori Proyek](#struktur-direktori-proyek)
 11. [Skema Basis Data & Seed Bawaan](#skema-basis-data--seed-bawaan)
 12. [Halaman Aplikasi & Referensi API](#halaman-aplikasi--referensi-api)
@@ -174,7 +174,7 @@ Mengacu pada [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md), [docs/design/refere
    ```bash
    docker compose --profile full up --build -d
    ```
-   Container `migrate` akan otomatis menunggu database sehat lalu menjalankan **`npm run db:migrate && npm run db:seed`** (membuat 12 tabel, indeks `pgvector` HNSW & GIN `'simple'`, 4 skill bawaan, dan 3 pengaturan default).
+   Container `migrate` akan otomatis menunggu database sehat lalu menjalankan **`npm run db:migrate && npm run db:seed`** (membuat 17 tabel — 12 Track A + 5 aditif Track B, indeks `pgvector` HNSW & GIN `'simple'`, 4 skill bawaan, dan 3 pengaturan default).
 
 4. **Verifikasi layanan sehat**:
    ```bash
@@ -233,7 +233,7 @@ Berdasarkan [.env.example](.env.example) dan [src/lib/env.ts](src/lib/env.ts):
 
 ---
 
-## Konfigurasi Provider LLM (8 Preset)
+## Konfigurasi Provider LLM (10 Preset)
 
 Buka **`/settings`** → klik **Tambah Provider**, lalu pilih salah satu preset dari [src/server/llm/presets.ts](src/server/llm/presets.ts):
 
@@ -243,6 +243,8 @@ Buka **`/settings`** → klik **Tambah Provider**, lalu pilih salah satu preset 
 | **OpenRouter** | `openai_compatible` | `https://openrouter.ai/api/v1` | Ya | Ya | Ya |
 | **Groq** | `openai_compatible` | `https://api.groq.com/openai/v1` | Ya | Ya | Tidak |
 | **DeepSeek** | `openai_compatible` | `https://api.deepseek.com/v1` | Ya | Ya | Tidak |
+| **NVIDIA NIM** | `openai_compatible` | `https://integrate.api.nvidia.com/v1` | Ya | Ya | Tidak |
+| **Grok (xAI)** | `openai_compatible` | `https://api.x.ai/v1` | Ya | Ya | Ya |
 | **Ollama Lokal** | `openai_compatible` | `http://localhost:11434/v1` | Tidak | Ya | Tidak |
 | **LM Studio Lokal** | `openai_compatible` | `http://localhost:1234/v1` | Tidak | Ya | Tidak |
 | **Anthropic** | `anthropic` | `https://api.anthropic.com/v1` | Ya | Ya | Ya |
@@ -260,10 +262,13 @@ Buka **`/settings`** → klik **Tambah Provider**, lalu pilih salah satu preset 
 ```text
 hoshi-chatbot/
 ├── docker/
-│   └── init.sql                     # Aktivasi ekstensi pgvector saat DB dibuat
-├── docs/                            # PRD, arsitektur, keamanan, API, desain, rencana fase 0–7
+│   ├── init.sql                     # Aktivasi ekstensi pgvector saat DB dibuat
+│   ├── python-sandbox/              # Image python:3.12-slim non-root + library ML
+│   └── sandbox-executor/            # Broker docker:28-cli terisolasi (sandbox_net internal)
+├── harness/                         # MASTER_PROMPT.md, OPERASI_1.md, OPERASI_2.md
+├── docs/                            # PRD, arsitektur, keamanan, API, desain, rencana fase 0–13
 │   ├── design/                      # referensi-dashboard.png & referensi-branding.png
-│   └── plan/                        # ROADMAP.md, PROGRESS.md, fase-0.md .. fase-7.md
+│   └── plan/                        # ROADMAP.md, PROGRESS.md, fase-0.md .. fase-13.md
 ├── drizzle/                         # File migrasi SQL hasil Drizzle Kit
 ├── public/                          # Aset statis (favicon.svg)
 ├── scripts/
@@ -294,17 +299,18 @@ hoshi-chatbot/
 │   ├── lib/                         # env, crypto, url-guard, origin, sse, api-response, export-markdown, validators/
 │   └── server/
 │       ├── agent/                   # calculator, types, tools, registry, loop
-│       ├── db/                      # schema (12 tabel), client, migrate, seed
-│       ├── llm/                     # types, presets, errors, registry, adapters/ (openai-compatible, anthropic, gemini)
+│       ├── db/                      # schema (17 tabel: 12 Track A + 5 Track B), client, migrate, seed
+│       ├── harness/                 # loader, gate, workspace, tools, python-runner, deploy, orchestrator
+│       ├── llm/                     # types, presets (10 preset), errors, registry, adapters/
 │       ├── rag/                     # storage, extract, chunking, embeddings, retrieval
 │       └── services/                # analytics, attachments, context, conversations, documents, modes, projects, providers, settings, shell, skills, usage
 ├── tests/
 │   ├── fixtures/                    # materi-sistem-cerdas.md (6 halaman Bahasa Indonesia)
 │   ├── rag-eval.json                # 18 pasangan kueri–halaman untuk evaluasi RAG
-│   ├── unit/                        # 17 file unit & route test (Vitest)
-│   └── e2e/                         # 6 file E2E test / 9 skenario (Playwright)
+│   ├── unit/                        # 21 file / 72 unit & route test (Vitest)
+│   └── e2e/                         # 7 file E2E test / 10 skenario (Playwright)
 ├── Dockerfile                       # Multi-stage node:22-slim (deps -> builder -> runner)
-├── docker-compose.yml               # Services: db, migrate (full), app (full)
+├── docker-compose.yml               # Services: db, migrate, python-sandbox, sandbox-executor, app
 ├── next.config.ts                   # standalone, tracing onnxruntime, security headers
 ├── LAPORAN_TUGAS.md                 # Laporan akademik lengkap Sistem Cerdas
 └── README.md
@@ -314,7 +320,7 @@ hoshi-chatbot/
 
 ## Skema Basis Data & Seed Bawaan
 
-Skema lengkap didefinisikan di [src/server/db/schema.ts](src/server/db/schema.ts) (12 tabel):
+Skema lengkap didefinisikan di [src/server/db/schema.ts](src/server/db/schema.ts) (17 tabel total — 12 tabel Track A di bawah + 5 tabel aditif Track B: `harness_runs`, `harness_steps`, `harness_events`, `harness_approvals`, `deployed_models` sesuai [docs/DATABASE.md](docs/DATABASE.md)):
 
 | Tabel | Peran Utama | Indeks Penting |
 |---|---|---|
