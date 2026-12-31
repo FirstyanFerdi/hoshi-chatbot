@@ -1,5 +1,5 @@
 # Progress
-Fase aktif: 10
+Fase aktif: 11
 
 | Fase | Status | Disetujui | Catatan |
 |---|---|---|---|
@@ -17,7 +17,7 @@ Fase aktif: 10
 |---|---|---|---|
 | 8 | selesai | ya | Preset NVIDIA NIM (`https://integrate.api.nvidia.com/v1`) & xAI Grok (`https://api.x.ai/v1`), fallback `stream_options` HTTP 400 di `openai-compatible`, dokumen `harness/{MASTER_PROMPT,OPERASI_1,OPERASI_2}.md` (8+8 langkah lengkap), `loader.ts` & `gate.ts`, migrasi Drizzle aditif `0001_cuddly_snowbird.sql` (total 17 tabel, diuji idempoten 2×); lint/typecheck lulus, unit 18/18 file (58/58 test) lulus, commit `d84c6dd`. |
 | 9 | selesai | ya | `dataset-url-guard.ts` (anti-SSRF DNS+IPv4/IPv6+redirect+50 MB), `workspace.ts` (per project UUID, anti-traversal/symlink, `data/raw` read-only `0o444` & `SOURCES.json` + SHA-256), tools `list_files`/`read_file`/`write_file`/`edit_file`/`download_dataset`/`web_search` (approval sebelum overwrite/edit/download), endpoint `/api/agent/datasets/upload`; lint/typecheck lulus, unit 19/19 file (65/65 test) lulus, commit `f9a4bd9`. |
-| 10 | selesai | menunggu | Sandbox Opsi A: `docker/python-sandbox` (`python:3.12-slim` non-root 1000:1000, 9 library ML + `predict_helper.py`), broker `docker/sandbox-executor` (`docker:28-cli` + Node di `sandbox_net` `internal: true`, `volume-subpath` + `data/raw:ro`, `--network none`, `--read-only`, batas 1 CPU / 1 GB RAM / PID 128), `python-runner.ts`, `deploy.ts`, tools `run_python` & `deploy_model`, API `/api/agent/models/[id]{,/predict,/download}`; unit 20/20 (69/69) & uji isolasi nyata (`uid=1000`, `leaked_secrets=[]`, internet blocked, `raw_readonly` `errno 30`, PNG 9262B, `predict` 1 / 0.88, timeout 137 di 2.1s) lulus. |
-| 11 | belum | - | Agent loop Data Agent (default 30 langkah, Stop, retry 3×, approval gate, resume, test-once). |
+| 10 | selesai | ya | Sandbox Opsi A: `docker/python-sandbox` (`python:3.12-slim` non-root 1000:1000, 9 library ML + `predict_helper.py`), broker `docker/sandbox-executor` (`docker:28-cli` + Node di `sandbox_net` `internal: true`, `volume-subpath` + `data/raw:ro`, `--network none`, `--read-only`, batas 1 CPU / 1 GB RAM / PID 128), `python-runner.ts`, `deploy.ts`, tools `run_python` & `deploy_model`, API `/api/agent/models/[id]{,/predict,/download}`; unit 20/20 (69/69) & uji isolasi nyata (`uid=1000`, `leaked_secrets=[]`, internet blocked, `raw_readonly` `errno 30`, PNG 9262B, `predict` 1 / 0.88, timeout 137 di 2.1s) lulus, commit `6c7a6b9`. |
+| 11 | selesai | menunggu | Orkestrator `orchestrator.ts` (dinamis dari `harness/*.md`, default 30 langkah, Stop + `docker kill`, retry 3× Python error, gate keras Op 1 → Op 2, kunci `test_evaluated_once`, approval persisten `waiting_approval` sebelum unduh/overwrite/training/deploy + heuristik auto-flag training, `state/harness_state.json`), 7 API routes `/api/agent/runs/*` (CRUD, SSE replay/live, stop, resume, approve, files); unit 21/21 (72/72) & uji integrasi Postgres nyata (4/4) lulus. |
 | 12 | belum | - | UI `/agent` & `/agent/[runId]` (stepper, approval card, kode/tabel/grafik, unduh, form prediksi). |
 | 13 | belum | - | Uji end-to-end 1 klasifikasi + 1 regresi, audit sandbox, pembaruan docs & `LAPORAN_TUGAS.md`. |
