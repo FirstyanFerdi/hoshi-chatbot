@@ -20,7 +20,10 @@ next-env.d.ts
 # Local runtime data & dumps
 uploads
 workspaces
+pgdata
 .cache
+*.joblib
+*.pkl
 *.sql
 !docker/init.sql
 !drizzle/**/*.sql
