@@ -6,10 +6,13 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   BarChart3,
   Check,
+  ChevronDown,
+  ChevronUp,
   FlaskConical,
   Folder,
   Gauge,
   Home,
+  LayoutGrid,
   Loader2,
   Menu,
   MessageSquare,
@@ -56,6 +59,7 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [navCollapsed, setNavCollapsed] = useState(true);
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [detailsDrawerOpen, setDetailsDrawerOpen] = useState(false);
 
@@ -186,6 +190,32 @@ export function AppShell({
   ];
 
   useEffect(() => {
+    let active = true;
+    try {
+      const saved = window.localStorage.getItem("hoshi_nav_collapsed");
+      if (saved === "false") {
+        queueMicrotask(() => {
+          if (active) setNavCollapsed(false);
+        });
+      }
+    } catch {
+      // Abaikan bila localStorage tidak tersedia.
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function setNavCollapsedPersist(next: boolean) {
+    setNavCollapsed(next);
+    try {
+      window.localStorage.setItem("hoshi_nav_collapsed", String(next));
+    } catch {
+      // Abaikan bila localStorage tidak tersedia.
+    }
+  }
+
+  useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         setSidebarOpen(false);
@@ -238,10 +268,10 @@ export function AppShell({
     }
   }
 
-  const sidebarContent = (
+  const renderSidebarContent = (idPrefix: string) => (
     <div className="flex h-full flex-col justify-between p-4 text-sidebar-fg">
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex items-center justify-between px-1 pb-5 pt-1">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="flex shrink-0 items-center justify-between px-1 pb-4 pt-1">
           <Link
             href="/"
             className="inline-flex items-center rounded-lg focus-visible:outline-accent"
@@ -260,42 +290,143 @@ export function AppShell({
           </button>
         </div>
 
-        <nav aria-label="Navigasi utama" className="space-y-1">
-          {navItems.map((item) => {
-            const Icon = item.icon;
+        <div className="hoshi-sidebar-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <nav aria-label="Navigasi utama" className="shrink-0">
+          {(() => {
+            const activeItem = navItems.find((item) => item.active) ?? null;
+            if (navCollapsed) {
+              if (activeItem) {
+                const Icon = activeItem.icon;
+                return (
+                  <div className="flex items-center gap-1 rounded-[10px] bg-accent-soft pr-1">
+                    <Link
+                      href={activeItem.href}
+                      onClick={() => setSidebarOpen(false)}
+                      aria-current="page"
+                      className="flex min-w-0 flex-1 items-center gap-3 rounded-[10px] px-3 py-2 text-[14px] font-medium text-sidebar-fg"
+                    >
+                      <Icon
+                        className="h-4 w-4 shrink-0 text-accent"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{activeItem.label}</span>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setNavCollapsedPersist(false)}
+                      aria-expanded={false}
+                      aria-controls={`${idPrefix}-main-nav-list`}
+                      aria-label="Tampilkan semua menu navigasi"
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-sidebar-muted transition-colors hover:bg-sidebar-border/80 hover:text-sidebar-fg"
+                    >
+                      <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+              }
+              return (
+                <button
+                  type="button"
+                  onClick={() => setNavCollapsedPersist(false)}
+                  aria-expanded={false}
+                  aria-controls={`${idPrefix}-main-nav-list`}
+                  aria-label="Tampilkan semua menu navigasi"
+                  className="flex w-full items-center justify-between gap-3 rounded-[10px] border border-sidebar-border bg-sidebar/60 px-3 py-2 text-[14px] font-medium text-sidebar-muted transition-colors hover:bg-sidebar-border/60 hover:text-sidebar-fg"
+                >
+                  <span className="inline-flex items-center gap-3">
+                    <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Menu</span>
+                  </span>
+                  <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </button>
+              );
+            }
+
             return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setSidebarOpen(false)}
-                aria-current={item.active ? "page" : undefined}
-                className={`flex items-center gap-3 rounded-[10px] px-3 py-2 text-[14px] font-medium transition-colors ${
-                  item.active
-                    ? "bg-accent-soft text-sidebar-fg"
-                    : "text-sidebar-muted hover:bg-sidebar-border/60 hover:text-sidebar-fg"
-                }`}
-              >
-                <Icon
-                  className={`h-4 w-4 shrink-0 ${item.active ? "text-accent" : "text-sidebar-muted"}`}
-                  aria-hidden="true"
-                />
-                <span>{item.label}</span>
-              </Link>
+              <div id={`${idPrefix}-main-nav-list`} className="space-y-1">
+                {!activeItem ? (
+                  <button
+                    type="button"
+                    onClick={() => setNavCollapsedPersist(true)}
+                    aria-expanded={true}
+                    aria-controls={`${idPrefix}-main-nav-list`}
+                    aria-label="Ringkas menu navigasi"
+                    className="flex w-full items-center justify-between gap-3 rounded-[10px] border border-sidebar-border bg-sidebar/60 px-3 py-2 text-[14px] font-medium text-sidebar-fg transition-colors hover:bg-sidebar-border/60"
+                  >
+                    <span className="inline-flex items-center gap-3">
+                      <LayoutGrid className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+                      <span>Menu</span>
+                    </span>
+                    <ChevronUp className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </button>
+                ) : null}
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  if (item.active) {
+                    return (
+                      <div
+                        key={item.href}
+                        className="flex items-center gap-1 rounded-[10px] bg-accent-soft pr-1"
+                      >
+                        <Link
+                          href={item.href}
+                          onClick={() => setSidebarOpen(false)}
+                          aria-current="page"
+                          className="flex min-w-0 flex-1 items-center gap-3 rounded-[10px] px-3 py-2 text-[14px] font-medium text-sidebar-fg"
+                        >
+                          <Icon
+                            className="h-4 w-4 shrink-0 text-accent"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => setNavCollapsedPersist(true)}
+                          aria-expanded={true}
+                          aria-controls={`${idPrefix}-main-nav-list`}
+                          aria-label="Ringkas menu navigasi"
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-sidebar-muted transition-colors hover:bg-sidebar-border/80 hover:text-sidebar-fg"
+                        >
+                          <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  }
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => {
+                        setNavCollapsedPersist(true);
+                        setSidebarOpen(false);
+                      }}
+                      className="flex items-center gap-3 rounded-[10px] px-3 py-2 text-[14px] font-medium text-sidebar-muted transition-colors hover:bg-sidebar-border/60 hover:text-sidebar-fg"
+                    >
+                      <Icon
+                        className="h-4 w-4 shrink-0 text-sidebar-muted"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
             );
-          })}
+          })()}
         </nav>
 
-        <div className="mt-5 flex min-h-0 flex-1 flex-col border-t border-sidebar-border pt-4">
-          <div className="relative mb-2.5">
+        <div className="mt-4 flex min-h-0 flex-1 flex-col border-t border-sidebar-border pt-3">
+          <div className="relative mb-2.5 shrink-0">
             <Search
               className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-sidebar-muted"
               aria-hidden="true"
             />
-            <label htmlFor="sidebar-search-chat" className="sr-only">
+            <label htmlFor={`${idPrefix}-search-chat`} className="sr-only">
               Cari percakapan
             </label>
             <input
-              id="sidebar-search-chat"
+              id={`${idPrefix}-search-chat`}
               type="search"
               value={searchQuery}
               onChange={(e) => {
@@ -325,7 +456,7 @@ export function AppShell({
             ) : null}
           </div>
 
-          <div className="flex items-center justify-between px-1">
+          <div className="flex shrink-0 items-center justify-between px-1">
             <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-sidebar-muted">
               {isSearchActive ? "Hasil Cari" : "Riwayat"}
             </span>
@@ -339,7 +470,7 @@ export function AppShell({
             </Link>
           </div>
 
-          <div className="mt-2 min-h-0 flex-1 overflow-y-auto pr-0.5">
+          <div className="hoshi-sidebar-scroll mt-2 min-h-0 flex-1 overscroll-contain overflow-y-auto pr-1.5">
             {isSearchActive && searching ? (
               <p className="flex items-center gap-1.5 px-2 py-2 text-[12px] text-sidebar-muted">
                 <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
@@ -472,6 +603,7 @@ export function AppShell({
             )}
           </div>
         </div>
+        </div>
       </div>
 
       <div className="mt-3 shrink-0 space-y-2 border-t border-sidebar-border pt-3">
@@ -545,7 +677,7 @@ export function AppShell({
           aria-label="Sidebar"
           className="hidden w-[260px] shrink-0 overflow-hidden rounded-[12px] bg-sidebar md:block"
         >
-          {sidebarContent}
+          {renderSidebarContent("desktop-sidebar")}
         </aside>
 
         {/* Sidebar Drawer Mobile (< 768px) */}
@@ -562,7 +694,7 @@ export function AppShell({
               aria-hidden="true"
             />
             <aside className="relative z-10 h-full w-[260px] max-w-[82vw] overflow-hidden bg-sidebar shadow-xl">
-              {sidebarContent}
+              {renderSidebarContent("mobile-sidebar")}
             </aside>
           </div>
         ) : null}

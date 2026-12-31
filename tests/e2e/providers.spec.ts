@@ -34,6 +34,7 @@ test("CRUD provider di /settings dengan server tiruan tanpa membocorkan API key"
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
+    await page.getByRole("button", { name: "Tampilkan semua menu navigasi" }).click();
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL(/\/settings$/);
 

@@ -13,6 +13,24 @@ test("menampilkan kerangka HOSHI dan panel Details responsif", async ({ page }) 
 
   await page.getByRole("button", { name: "Tampilkan panel Details" }).click();
   await expect(page.getByRole("heading", { name: "Details" })).toBeVisible();
+
+  // Navigasi utama default minimalis (hanya tampil menu aktif) & dapat diperluas/diringkas
+  const nav = page.getByRole("navigation", { name: "Navigasi utama" });
+  await expect(nav.getByRole("link", { name: "Chat", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Settings", exact: true })).toBeHidden();
+  await nav.getByRole("button", { name: "Tampilkan semua menu navigasi" }).click();
+  await expect(nav.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Data Agent", exact: true })).toBeVisible();
+  await nav.getByRole("button", { name: "Ringkas menu navigasi" }).click();
+  await expect(nav.getByRole("link", { name: "Settings", exact: true })).toBeHidden();
+
+  // Persistensi state terbuka saat reload
+  await nav.getByRole("button", { name: "Tampilkan semua menu navigasi" }).click();
+  await page.reload();
+  await expect(
+    page.getByRole("navigation", { name: "Navigasi utama" }).getByRole("link", { name: "Settings", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Ringkas menu navigasi" }).click();
 });
 
 test("navigasi dan panel Details berjalan sebagai drawer pada layar 390px", async ({

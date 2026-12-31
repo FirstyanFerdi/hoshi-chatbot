@@ -199,9 +199,13 @@ test("UI Data Agent /agent dan /agent/[runId]: upload CSV, approval tolak/setuju
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
 
-    // Klik navigasi sidebar Data Agent
+    // Buka daftar navigasi yang ter-collapse, lalu klik Data Agent (otomatis kembali minimalis)
+    await page.getByRole("button", { name: "Tampilkan semua menu navigasi" }).click();
     await page.getByRole("link", { name: "Data Agent", exact: true }).click();
     await expect(page).toHaveURL(/\/agent$/);
+    await expect(
+      page.getByRole("button", { name: "Tampilkan semua menu navigasi" }),
+    ).toBeVisible();
     await expect(page.getByRole("heading", { name: "Data Agent Harness" })).toBeVisible();
 
     // Pilih project & provider mock
