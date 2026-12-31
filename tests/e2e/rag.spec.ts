@@ -127,6 +127,7 @@ test("unggah dokumen Bahasa Indonesia, RAG retrieval, dan tampilkan sitasi halam
 
     // 3. Chat di project -> pastikan konteks RAG masuk ke system prompt & sitasi tampil di UI
     await page.getByRole("link", { name: "Chat di Project ini" }).click();
+    await page.getByLabel("Pilih provider").selectOption(providerId);
     await page.getByLabel("Tulis pesan").fill("Apa rumus evaluasi f(n) pada algoritma A*?");
     await page.getByRole("button", { name: "Kirim pesan" }).click();
 

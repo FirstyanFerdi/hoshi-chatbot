@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   BarChart3,
   Check,
+  FlaskConical,
   Folder,
   Gauge,
   Home,
@@ -154,6 +155,12 @@ export function AppShell({
       label: "Tools",
       icon: Wrench,
       active: pathname.startsWith("/tools"),
+    },
+    {
+      href: "/agent",
+      label: "Data Agent",
+      icon: FlaskConical,
+      active: pathname.startsWith("/agent"),
     },
     {
       href: "/settings",

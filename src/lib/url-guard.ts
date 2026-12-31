@@ -90,6 +90,7 @@ export async function safeFetch(
     externalSignal.addEventListener("abort", onExternalAbort, { once: true });
   }
 
+  let keepAbortListener = false;
   try {
     for (let attempt = 0; attempt <= maxSameOriginRedirects; attempt++) {
       const response = await fetch(currentUrl, {
@@ -99,6 +100,8 @@ export async function safeFetch(
       });
 
       if (!REDIRECT_STATUSES.has(response.status)) {
+        // Pertahankan listener abort agar pembatalan tetap memutus pembacaan body/SSE stream.
+        keepAbortListener = Boolean(externalSignal && response.body);
         return response;
       }
 
@@ -148,6 +151,8 @@ export async function safeFetch(
     throw error;
   } finally {
     clearTimeout(timeoutHandle);
-    externalSignal?.removeEventListener("abort", onExternalAbort);
+    if (!keepAbortListener) {
+      externalSignal?.removeEventListener("abort", onExternalAbort);
+    }
   }
 }

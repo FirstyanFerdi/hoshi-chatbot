@@ -160,7 +160,10 @@ export async function resolveWorkspacePath(
 ): Promise<{ absPath: string; relPath: string; wsDir: string }> {
   const wsDir = await ensureWorkspace(projectId, options.baseRoot);
   const wsRootReal = await realpath(/*turbopackIgnore: true*/ wsDir);
-  const normalized = normalizeRelPath(rawRelPath);
+  const normalized =
+    rawRelPath.trim() === "" && options.allowRoot
+      ? ""
+      : normalizeRelPath(rawRelPath);
 
   if (!normalized && !options.allowRoot) {
     throw new WorkspaceError("INVALID_PATH", "Nama file tidak boleh kosong.");

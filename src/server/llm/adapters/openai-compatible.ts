@@ -244,7 +244,7 @@ export const openaiCompatibleAdapter: LLMAdapter = {
     let lastFinishReason: string | undefined;
 
     try {
-      for await (const sse of parseSseStream(response.body)) {
+      for await (const sse of parseSseStream(response.body, signal)) {
         if (sse.data === "[DONE]") {
           for (const tool of pendingTools.values()) {
             yield {

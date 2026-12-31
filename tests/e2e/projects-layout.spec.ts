@@ -54,7 +54,7 @@ test("Projects, Details skills, pencarian isi chat, Share, ekspor MD dan cetak P
     // 1. Buat project baru dengan skill
     await page.getByLabel("Nama Project").fill("Riset Sistem Cerdas E2E");
     await page
-      .getByLabel("Deskripsi")
+      .getByRole("textbox", { name: "Deskripsi" })
       .fill("Mengelompokkan riset RAG dan agent loop.");
     await page.getByRole("button", { name: "Riset & Analisis" }).click();
     await page.getByRole("button", { name: "Buat Project" }).click();
@@ -73,6 +73,7 @@ test("Projects, Details skills, pencarian isi chat, Share, ekspor MD dan cetak P
     await expect(page).toHaveURL(/\/\?projectId=/);
     await expect(page.getByText("Chat Baru · Riset Sistem Cerdas E2E")).toBeVisible();
 
+    await page.getByLabel("Pilih provider").selectOption(providerId);
     await page.getByLabel("Tulis pesan").fill("Ringkas topik riset ini");
     await page.getByRole("button", { name: "Kirim pesan" }).click();
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/);

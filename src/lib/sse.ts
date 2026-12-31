@@ -5,14 +5,29 @@ export interface SseMessage {
 
 export async function* parseSseStream(
   body: ReadableStream<Uint8Array>,
+  signal?: AbortSignal,
 ): AsyncGenerator<SseMessage, void, undefined> {
   const reader = body.getReader();
   const decoder = new TextDecoder("utf-8");
   let buffer = "";
 
+  const onAbort = () => {
+    void reader.cancel(signal?.reason).catch(() => undefined);
+  };
+  if (signal) {
+    if (signal.aborted) {
+      onAbort();
+      throw signal.reason ?? new DOMException("Dibatalkan.", "AbortError");
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+  }
+
   try {
     while (true) {
       const { value, done } = await reader.read();
+      if (signal?.aborted) {
+        throw signal.reason ?? new DOMException("Dibatalkan.", "AbortError");
+      }
       if (done) {
         buffer += decoder.decode();
         break;
@@ -39,6 +54,7 @@ export async function* parseSseStream(
       yield trailing;
     }
   } finally {
+    signal?.removeEventListener("abort", onAbort);
     reader.releaseLock();
   }
 }

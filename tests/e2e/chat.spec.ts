@@ -101,6 +101,7 @@ test("streaming chat SSE, Markdown/KaTeX/XSS guard, Stop, Ulangi, Edit, dan Riwa
     await page.goto("/");
 
     // 1. Kirim pesan pertama -> streaming + auto judul + Markdown + KaTeX + anti-XSS
+    await page.getByLabel("Pilih provider").selectOption(providerId);
     await page.getByLabel("Tulis pesan").fill("Jelaskan rumus dan tabel HOSHI");
     await page.getByRole("button", { name: "Kirim pesan" }).click();
 

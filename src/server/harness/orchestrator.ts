@@ -68,7 +68,7 @@ type EventListener = (event: RunEventPayload) => void;
 interface ActiveRunEntry {
   controller: AbortController;
   activeExecutionId: string | null;
-  listeners: Set<EventListener>;
+  done: Promise<void>;
 }
 
 const globalForHarness = globalThis as unknown as {
@@ -491,6 +491,10 @@ export async function stopAgentRun(
     if (active.activeExecutionId) {
       await cancelSandboxExecution(active.activeExecutionId);
     }
+    await Promise.race([
+      active.done.catch(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+    ]);
   }
 
   const db = getDb();
@@ -517,17 +521,28 @@ export function startRunInBackground(
   deps: OrchestratorDeps = {},
 ): void {
   const activeMap = getActiveRunsMap();
-  if (activeMap.has(runId)) return;
+  const existing = activeMap.get(runId);
+  if (existing && !existing.controller.signal.aborted) return;
 
   const controller = new AbortController();
-  activeMap.set(runId, {
+  const entry: ActiveRunEntry = {
     controller,
     activeExecutionId: null,
-    listeners: new Set(),
-  });
+    done: Promise.resolve(),
+  };
+  activeMap.set(runId, entry);
 
-  void executeRunLoop(runId, controller, deps).finally(() => {
-    activeMap.delete(runId);
+  const runner = existing
+    ? existing.done.catch(() => undefined).then(() => {
+        if (controller.signal.aborted) return;
+        return executeRunLoop(runId, controller, deps);
+      })
+    : executeRunLoop(runId, controller, deps);
+
+  entry.done = runner.finally(() => {
+    if (activeMap.get(runId)?.controller === controller) {
+      activeMap.delete(runId);
+    }
   });
 }
 
@@ -674,6 +689,9 @@ export async function executeRunLoop(
     status: (typeof harnessRuns.$inferSelect)["status"],
     extraError: string | null = null,
   ) => {
+    if (controller.signal.aborted && status === "running") {
+      return;
+    }
     await db
       .update(harnessRuns)
       .set({
@@ -693,6 +711,9 @@ export async function executeRunLoop(
     await syncStateFile(runId, baseRoot);
   };
 
+  if (controller.signal.aborted) {
+    return;
+  }
   await db
     .update(harnessRuns)
     .set({
@@ -972,6 +993,10 @@ export async function executeRunLoop(
           true,
         );
         if (pausedForApproval) return;
+        if (controller.signal.aborted) {
+          await saveProgress("stopped");
+          return;
+        }
         if (pythonFailed) {
           const nextRetry = (resumeState.stepRetryCount ?? 0) + 1;
           resumeState.stepRetryCount = nextRetry;
@@ -1161,6 +1186,11 @@ export async function executeRunLoop(
           llmError = ev.message;
           break;
         }
+      }
+
+      if (controller.signal.aborted) {
+        await saveProgress("stopped");
+        return;
       }
 
       if (inputTokens > 0 || outputTokens > 0) {
