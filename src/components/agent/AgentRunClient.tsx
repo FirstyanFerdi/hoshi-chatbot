@@ -617,7 +617,7 @@ export function AgentRunClient({
       <div className="min-w-0 flex-1">
         <p className="truncate text-[14px] font-semibold text-ink">{run.goal}</p>
         <p className="truncate text-[11px] text-muted">
-          Op {run.currentOperation} · Langkah {run.currentStep}/8 · {run.model}
+          Op {run.currentOperation} · Langkah {Math.min(run.currentStep, 8)}/8 · {run.model}
         </p>
       </div>
     </div>

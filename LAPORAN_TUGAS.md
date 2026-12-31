@@ -1,31 +1,32 @@
 # Laporan Tugas Mata Kuliah Sistem Cerdas (Semester 7)
 
-## HOSHI Chatbot (ホシ): Chatbot Web Multi-LLM dengan RAG Lokal, Agent Tools, dan Transparansi Jejak Proses
+## HOSHI Chatbot & Data Agent Harness (ホシ): Chatbot Web Multi-LLM dengan RAG Lokal, Agent Tools, dan Solo-Agent Analisis Data → Pemodelan ML → Deployment Lokal
 
 ---
 
 ## 1. Latar Belakang & Permasalahan
 
-Sebagian besar antarmuka chatbot AI umum memiliki dua keterbatasan utama untuk kebutuhan akademik:
-1. **Keterikatan pada satu provider (vendor lock-in)** sehingga pengguna sulit berpindah atau membandingkan jawaban antar model (OpenAI, Anthropic, Gemini, OpenRouter, Groq, Ollama, LM Studio).
-2. **Kurangnya transparansi penalaran & sumber** — pengguna tidak melihat apakah jawaban berasal dari dokumen kuliah yang valid, perhitungan eksak, atau asumsi model belaka.
+1. **Keterikatan vendor (*vendor lock-in*)** pada antarmuka chatbot umum menyulitkan pergantian dan perbandingan model lintas provider (Gemini, NVIDIA NIM, Grok xAI, GPT, Claude, Ollama, LM Studio, dan lainnya).
+2. **Kurangnya transparansi sumber & proses** pada jawaban AI maupun pipeline analisis data/ML.
+3. **Risiko eksekusi kode & kebocoran data (*data leakage*)** saat mengotomatisasi siklus analisis data hingga pemodelan AI tanpa isolasi sandbox, gerbang persetujuan manusia, dan penguncian *test set*.
 
-**HOSHI (ホシ, *bintang*)** dibangun sebagai asisten web lokal satu pengguna (*single-user localhost*) yang menjawab kedua masalah tersebut melalui arsitektur multi-LLM agnostik, *Retrieval-Augmented Generation* (RAG) lokal berbasis `pgvector`, *agent loop* dengan *tool calling* aman, serta panel **Jejak Proses** yang hanya menampilkan kejadian nyata.
+**HOSHI (ホシ, *bintang*)** mengatasi ketiga tantangan tersebut dalam satu aplikasi web lokal (*single-user localhost*) dengan dua mode yang saling melengkapi: **Chat Biasa** (Track A, Fase 0–7) dan **Data Agent Harness** (Track B, Fase 8–13).
 
 ---
 
 ## 2. Tujuan & Ruang Lingkup
 
 ### Tujuan
-- Mengganti dan membandingkan model lintas provider tanpa mengubah kode sumber.
-- Menjawab pertanyaan berdasarkan dokumen unggahan Bahasa Indonesia (PDF/DOCX/TXT/MD) dengan sitasi nomor halaman dan cuplikan teks.
-- Menjalankan *agent loop* terbatas dengan pemanggilan tool terkontrol serta memperlihatkan argumen, hasil ringkas, durasi, dan penggunaan token.
-- Menyediakan antarmuka responsif (desktop 3 kolom hingga mobile 360px) sesuai desain referensi tanpa mengekspos API key ke browser.
+- Mengganti dan membandingkan model lintas **10 preset provider** tanpa mengubah kode.
+- Menjawab pertanyaan berbasis dokumen Bahasa Indonesia (PDF/DOCX/TXT/MD) dengan RAG lokal (`pgvector`) dan sitasi nomor halaman.
+- Menjalankan solo agent **Data Agent** (`/agent` dan `/agent/[runId]`) untuk siklus penuh: **Operasi 1** (analisis data 8 langkah) → **Gate Check deterministik** → **Operasi 2** (pemodelan ML & deployment 8 langkah).
+- Mengisolasi eksekusi kode Python di container Docker terpisah tanpa internet, non-root, tanpa akses database/API key, serta meminta persetujuan manusia sebelum aksi berisiko.
+- Mempertahankan transparansi penuh dengan angka nyata (tanpa *chain-of-thought* atau metrik karangan).
 
 ### Di Luar Cakupan
 - Autentikasi multi-user & hosting publik.
 - Melatih model LLM sendiri.
-- Menu *Scheduled* serta integrasi *Google Drive* / *Slack* (sengaja tidak dibuat meskipun terlihat pada gambar referensi).
+- Menu *Scheduled* serta integrasi *Google Drive* / *Slack* (meskipun tampil pada gambar referensi).
 
 ---
 
@@ -35,125 +36,158 @@ Sebagian besar antarmuka chatbot AI umum memiliki dua keterbatasan utama untuk k
 |---|---|
 | Frontend & API | Next.js `16.5.3` (App Router, Turbopack, `output: "standalone"`), React `19.3.1`, TypeScript `5.9.3` (`strict`, `noUncheckedIndexedAccess`) |
 | Styling & Visual | Tailwind CSS `4.3.5`, `lucide-react`, `Chivo Mono` + `DotGothic16`, `react-markdown`, `remark-gfm`, `remark-math`, `rehype-katex`, `rehype-highlight`, `mermaid@13.0.0` |
-| Database & Vektor | PostgreSQL `17` + ekstensi `pgvector` (`pgvector/pgvector:pg17` di Docker), Drizzle ORM `0.45.4` |
-| Embedding & Parsing | `@huggingface/transformers@4.4.0` (`Xenova/multilingual-e5-small`, 384 dimensi), `unpdf@3.1.0`, `mammoth@1.13.1` |
-| Validasi & Keamanan | Zod `4.6.7`, `node:crypto` (AES-256-GCM), `safeFetch` anti-SSRF/redirect, validasi header `Origin` |
-| Pengujian | Vitest `5.1.2` (unit & route), Playwright `1.66.1` (E2E & visual desktop/mobile) |
+| Database & Vektor | PostgreSQL `17` + `pgvector` (`pgvector/pgvector:pg17`), Drizzle ORM `0.45.4` (**17 tabel**: 12 Track A + 5 aditif Track B) |
+| Embedding & Parsing | `@huggingface/transformers@4.4.0` (`Xenova/multilingual-e5-small`, 384 dim), `unpdf@3.1.0`, `mammoth@1.13.1` |
+| Python ML Sandbox | `python:3.12-slim` non-root UID/GID `1000:1000` (`pandas`, `numpy`, `scipy`, `statsmodels`, `matplotlib`, `seaborn`, `scikit-learn`, `openpyxl`, `joblib`) |
+| Broker Isolasi | `docker/sandbox-executor` (`docker:28-cli` + Node) di jaringan `sandbox_net` (`internal: true`) — Opsi A |
+| Validasi & Keamanan | Zod `4.6.7`, AES-256-GCM (`node:crypto`), `url-guard.ts` + `dataset-url-guard.ts` (anti-SSRF), `requireSameOrigin` (CSRF) |
+| Pengujian | Vitest `5.1.2` (unit & route), Playwright `1.66.1` (E2E & visual `1440px`/`390px`) |
 
 ```mermaid
 flowchart LR
-  U["Pengguna (Localhost)"] --> UI["Next.js App Router UI"]
+  U["Pengguna (Localhost)"] --> UI["Next.js UI (Chat & /agent)"]
   UI --> API["Route Handlers /api/* (Zod + Origin Guard)"]
-  API --> DB[("PostgreSQL 17 + pgvector")]
-  API --> RAG["RAG Pipeline (unpdf, mammoth, e5-small)"]
-  RAG --> DB
-  API --> AGENT["Agent Loop (maks 5 langkah, timeout 20s)"]
-  AGENT --> TOOLS["calculator / current_time / search_documents / web_search"]
-  AGENT --> LLM["LLM Adapters (OpenAI-compat, Anthropic, Gemini)"]
-  API --> FS["Volume uploads/ (UUID, magic bytes)"]
+  API --> DB[("PostgreSQL 17 + pgvector (17 tabel)")]
+  API --> RAG["RAG Lokal (unpdf, mammoth, e5-small)"]
+  API --> HARNESS["Orchestrator (harness/*.md, Gate, Approval)"]
+  HARNESS --> LLM["10 Preset LLM (incl. Gemini, NVIDIA, xAI, GPT, Claude)"]
+  HARNESS --> WS["Volume workspaces/ (data/raw read-only)"]
+  HARNESS --> BROKER["sandbox-executor (sandbox_net internal)"]
+  BROKER --> PY["hoshi-python-sandbox (--network none, UID 1000)"]
 ```
 
 ---
 
-## 4. Komponen Sistem Cerdas
+## 4. Track A — Chatbot Multi-LLM, RAG Lokal & Agent Chat (Fase 0–7)
 
-### 4.1 Adapter Multi-LLM & Streaming SSE
-Tiga adapter terpadu (`openai-compatible`, `anthropic`, `gemini`) menggunakan `fetch` bawaan dan parser SSE internal:
-- Mendukung *streaming* token bertahap (`delta`), *reasoning* resmi provider, *tool calling* (termasuk penggabungan `tool_result` paralel pada adapter Anthropic), input multimodal gambar (`base64`), dan pelaporan token (`usage`).
-- Mode **Bandingkan Model** (`/api/chat/compare`) mengeksekusi dua model secara paralel dan menandai slot `a`/`b` beserta durasi serta token masing-masing.
-- `safeFetch` menolak protokol non-`http`/`https` dan menolak redirect lintas host agar API key tidak bocor.
+### 4.1 Adapter Multi-LLM (10 Preset)
+Tiga adapter (`openai-compatible`, `anthropic`, `gemini`) memakai `fetch` bawaan + parser SSE internal (`src/lib/sse.ts`), termasuk **preset NVIDIA NIM** (`https://integrate.api.nvidia.com/v1`) dan **Grok (xAI)** (`https://api.x.ai/v1`), fallback sekali tanpa `stream_options` pada HTTP 400, serta pemeliharaan listener `abort` selama body/SSE stream terbuka agar tombol **Stop** memutus streaming seketika.
 
-### 4.2 Memori Percakapan & Anggaran Konteks
-Pada `src/server/services/context.ts`, sistem menerapkan anggaran konteks default `8192` token dengan cadangan output `2048` token. Pesan lama yang melebihi anggaran dipadatkan secara deterministik menjadi ringkasan pada *system prompt*, sedangkan pesan terakhir selalu dipertahankan.
-
-### 4.3 Pipeline RAG Lokal & Evaluasi Retrieval
-1. **Validasi & Penyimpanan**: file PDF/DOCX/TXT/MD dicek *magic bytes*, batas 20 MB, disimpan dengan nama UUID di `uploads/`. PDF hasil scan (tanpa teks terekstrak) ditolak dengan pesan jelas.
-2. **Ekstraksi & Chunking**: `unpdf` (per halaman untuk PDF) dan `mammoth` (DOCX), dipecah per kalimat/paragraf dengan ukuran **350 token, overlap 50 token** (mempertahankan nomor halaman).
-3. **Embedding Lokal**: `Xenova/multilingual-e5-small` (384 dimensi) dengan prefiks `passage:` / `query:`. Model di-cache di volume Docker `modelcache` sehingga berjalan offline setelah unduhan pertama.
-4. **Vector Search**: indeks HNSW cosine (`chunks_embedding_hnsw_idx`) mengambil top-5 chunk dengan ambang kemiripan `DEFAULT_MIN_SIMILARITY = 0.78`.
-5. **Mitigasi Prompt Injection**: potongan dokumen dibungkus dalam tag `<dokumen_referensi>` dengan instruksi eksplisit agar diperlakukan sebagai **DATA, bukan instruksi**.
-
-#### Hasil Evaluasi Retrieval Nyata (`scripts/eval-rag.ts`)
-Dievaluasi pada korpus uji Bahasa Indonesia `tests/fixtures/materi-sistem-cerdas.md` (6 halaman) dengan **18 pasangan kueri–halaman** di `tests/rag-eval.json`:
+### 4.2 Evaluasi RAG Lokal (`scripts/eval-rag.ts`)
+Dievaluasi pada korpus Bahasa Indonesia `tests/fixtures/materi-sistem-cerdas.md` (6 halaman) dengan **18 pasangan kueri–halaman** (`tests/rag-eval.json`), `DEFAULT_MIN_SIMILARITY = 0.78`:
 
 | Konfigurasi Chunking | Jumlah Chunk | hit@5 | MRR | Rentang Skor Hit |
 |---|---:|---:|---:|---|
 | `350 token / overlap 50` (aktif) | 6 | `1.0000` | `0.9722` | `0.8339 – 0.8927` |
 | `140 token / overlap 25` (pembanding) | 17 | `1.0000` | `1.0000` | `0.8628 – 0.9354` |
 
-> Keterbatasan evaluasi: korpus uji masih berukuran 6 halaman sehingga ambang `0.78` perlu dikalibrasi ulang saat digunakan pada kumpulan PDF besar (ratusan halaman).
-
-### 4.4 Agent Loop & Tool Calling
-- Registry `/tools` menyimpan status aktif/nonaktif tool di `settings.tools`.
-- Batas eksekusi (`src/server/agent/loop.ts`): maksimal **5 langkah** (`tools` dilepas pada langkah ke-5 agar model menyusun jawaban akhir), **timeout 20 detik/tool**, pemotongan hasil tool `1200` token.
-- Error JSON, validasi Zod, error runtime, atau tool nonaktif dikembalikan ke model sebagai `role: "tool"` sehingga percakapan tetap pulih tanpa *crash*.
-- Empat tool:
-  1. `calculator` — parser matematika *recursive-descent* tanpa `eval`/`Function` dengan proteksi `Object.hasOwn(...)` terhadap lookup prototype (`constructor`, `toString`, `__proto__`).
-  2. `current_time` — waktu saat ini sesuai zona waktu IANA browser (fallback `UTC`).
-  3. `search_documents` — retrieval top-5 pada dokumen project/chat aktif.
-  4. `web_search` — Tavily Search API via `safeFetch`; otomatis nonaktif bila `TAVILY_API_KEY` kosong.
+### 4.3 Agent Chat Loop (`/tools`)
+Maksimal 5 langkah, timeout 20 detik/tool, pemotongan hasil `1200` token; 4 tool (`calculator` aman dengan `Object.hasOwn`, `current_time`, `search_documents`, `web_search` Tavily opsional), plus panel **Jejak Proses** live & tersimpan.
 
 ---
 
-## 5. Skema Database & Audit Keamanan
+## 5. Track B — Data Agent Harness (Fase 8–13)
 
-### Skema Database (12 Tabel)
-`providers`, `projects`, `conversations`, `messages` (dengan indeks GIN `to_tsvector('simple', content)` untuk pencarian Bahasa Indonesia), `attachments`, `documents`, `chunks` (`vector(384)` + indeks HNSW cosine), `traces`, `usage_logs`, `skills`, `project_skills`, dan `settings` (`profile`, `tools`, `usage_limits`).
+### 5.1 Dokumen Harness Runtime (`harness/`)
+- **`MASTER_PROMPT.md`**: orkestrator yang membaca Operasi 1 lalu Operasi 2 secara berurutan, dengan penyimpanan status persisten.
+- **`OPERASI_1.md` (8 langkah)**: `pahami_tujuan_target`, `cari_unduh_data`, `periksa_data`, `bersihkan_data`, `eda`, `uji_statistik`, `visualisasi`, `laporan_temuan`.
+- **`OPERASI_2.md` (8 langkah)**: `tentukan_jenis_masalah`, `split_data`, `preprocessing_train_only`, `latih_kandidat` (baseline + ≥ 3 algoritma), `evaluasi_validation`, `pilih_model_terbaik`, `uji_test_sekali`, `deploy_model`.
+- Setiap langkah memuat `Tujuan`, `Input`, `Tools`, `File Output`, `Kriteria Selesai`, dan `Prompt`.
 
-### Audit `docs/SECURITY.md`
+### 5.2 Orkestrator, Gate Keras, Retry, Approval & Resume
+- **`src/server/harness/orchestrator.ts`**: default batas langkah `30` (`5–100`), retry otomatis maksimal `3×` pada error `run_python`, **Gate Check deterministik** (`gate.ts`) sebelum Operasi 2, kunci permanen **`test_evaluated_once`**, status persisten **`waiting_approval`** sebelum `download_dataset`, menimpa/mengedit file, `run_python` fase training (termasuk heuristik), dan `deploy_model`, serta persistensi ganda Postgres + `state/harness_state.json`.
+- **UI `/agent` & `/agent/[runId]`**: form mulai run + upload dataset opsional, stepper 16 langkah + Gate, kartu persetujuan + diff preview overwrite, streaming SSE non-blocking (`Log Live`), tabel perbandingan model, galeri grafik PNG + unduh laporan/`model.joblib`, dan form uji prediksi dinamis.
 
-| Kontrol Keamanan | Status | Implementasi / Bukti |
+---
+
+## 6. Hasil Uji End-to-End 2 Dataset Nyata (Fase 13)
+
+> **Catatan Metodologi Jujur**: kedua eksperimen dijalankan penuh melalui **orkestrator HOSHI nyata**, **workspace nyata (`data/raw` read-only + SHA-256)**, **container sandbox Python Docker nyata (`--network none`, non-root `1000:1000`, `1 CPU / 1 GB RAM`)**, **Gate Check nyata**, **approval gate nyata (`waiting_approval` → `approved`)**, **kunci `test_evaluated_once` nyata**, **deployment Postgres nyata (`deployed_models`)**, dan **HTTP `POST /api/agent/models/[id]/predict` nyata**. Pergerakan langkah dikendalikan oleh **driver mock LLM deterministik lokal** (`scratch/run-fase13-e2e.mjs`) agar tidak memboroskan kuota API eksternal milik pengguna sekaligus menjaga seluruh metrik 100% nyata hasil eksekusi Python dan dapat direproduksi.
+
+### 6.1 Klasifikasi — Breast Cancer Wisconsin (Diagnostic)
+- **Sumber**: `scikit-learn sklearn.datasets.load_breast_cancer` (UCI Machine Learning Repository, Wolberg et al., 1995)
+- **Lisensi**: `CC BY 4.0 (UCI) / BSD-3-Clause (scikit-learn)`
+- **SHA-256 Dataset (`data/raw/breast_cancer.csv`, `121.385` byte)**: `75a1d74a59df9cb0a78ecc0a36085bf8a85239557f178d3b8d758e88b26416e1`
+- **Data & Split**: `569` baris × `31` kolom (`30` fitur numerik, `0` missing, `0` duplikat); split `70/15/15` *stratified* seed `42` → train `398` (`0:148, 1:250`), val `85` (`0:32, 1:53`), test `86` (`0:32, 1:54`).
+- **EDA & Uji Statistik Nyata** (`worst perimeter`, fitur |Spearman| tertinggi = `0.7963`, outlier IQR = `15`):
+  - Shapiro-Wilk: `W = 0.9126`, `p = 1.3733e-17`
+  - Korelasi Spearman vs target: `ρ = -0.7963`, `p = 6.7427e-126`
+  - Mann-Whitney U: `U = 73826.00`, `p = 2.5830e-80`
+- **Perbandingan Kandidat (Validation Set, metrik utama `f1_macro`)**:
+
+| Model | Peran | Val `f1_macro` | Val `accuracy` | Val `precision_macro` | Val `recall_macro` | Val `roc_auc` |
+|---|---|---:|---:|---:|---:|---:|
+| `DummyClassifier` | Baseline | `0.3841` | `0.6235` | `0.3118` | `0.5000` | `0.5000` |
+| **`LogisticRegression`** | **Terpilih** | **`0.9875`** | **`0.9882`** | **`0.9848`** | **`0.9906`** | **`1.0000`** |
+| `RandomForestClassifier` | Kandidat | `0.9875` | `0.9882` | `0.9848` | `0.9906` | `0.9997` |
+| `GradientBoostingClassifier` | Kandidat | `0.9749` | `0.9765` | `0.9749` | `0.9749` | `0.9994` |
+
+- **Evaluasi Test Set 1× (`LogisticRegression`)**:
+  - `f1_macro`: val `0.9875` → test **`0.9875`** (`Δ = -0.0001`)
+  - `accuracy`: val `0.9882` → test **`0.9884`** (`Δ = +0.0001`)
+  - `precision_macro`: val `0.9848` → test **`0.9909`** (`Δ = +0.0061`)
+  - `recall_macro`: val `0.9906` → test **`0.9844`** (`Δ = -0.0062`)
+  - `roc_auc`: val `1.0000` → test **`0.9954`** (`Δ = -0.0046`)
+  - Confusion matrix test: `[[31, 1], [0, 54]]`
+- **Verifikasi Operasional & Kunci**: `status = completed` (`stepsUsed = 34`, `approvals = 2`, `test_evaluated_once = true`, percobaan kedua menyentuh `test.csv` **ditolak orkestrator** `probeBlocked = true`), 3 grafik PNG (`correlation_heatmap.png` 118.516 B, `eda_summary.png` 51.066 B, `model_comparison.png` 48.869 B), unduh `model.joblib` (`5.515` byte), prediksi valid HTTP `200` (`prediction = 1`, `probabilities = {"0": 0.05779, "1": 0.94221}`, `2698 ms`), input kosong HTTP `400`.
+
+### 6.2 Regresi — Diabetes Progression
+- **Sumber**: `scikit-learn sklearn.datasets.load_diabetes` (Efron et al., 2004, *Least Angle Regression*)
+- **Lisensi**: `BSD-3-Clause (scikit-learn)`
+- **SHA-256 Dataset (`data/raw/diabetes.csv`, `95.137` byte)**: `f16718c1e6602b419193b9a023dbe278ae7f85ff343158813d7040a9f7512dec`
+- **Data & Split**: `442` baris × `11` kolom (`10` fitur numerik, `0` missing, `0` duplikat); split `70/15/15` seed `42` → train `309`, val `66`, test `67`.
+- **EDA & Uji Statistik Nyata** (`s5`, fitur |Spearman| tertinggi = `0.5894`, outlier IQR = `4`):
+  - Shapiro-Wilk: `W = 0.9911`, `p = 9.5563e-03`
+  - Korelasi Spearman vs target: `ρ = 0.5894`, `p = 1.0678e-42`
+  - Mann-Whitney U (`<= median` vs `> median`): `U = 10526.50`, `p = 4.3031e-25`
+- **Perbandingan Kandidat (Validation Set, metrik utama `rmse`, makin kecil makin baik)**:
+
+| Model | Peran | Val `rmse` | Val `mae` | Val `r2` |
+|---|---|---:|---:|---:|
+| `DummyRegressor` | Baseline | `71.7984` | `62.0430` | `-0.0081` |
+| **`Ridge`** | **Terpilih** | **`49.7950`** | **`38.0710`** | **`0.5151`** |
+| `RandomForestRegressor` | Kandidat | `51.8915` | `39.1542` | `0.4734` |
+| `GradientBoostingRegressor` | Kandidat | `53.4138` | `42.4420` | `0.4421` |
+
+- **Evaluasi Test Set 1× (`Ridge`)**:
+  - `rmse`: val `49.7950` → test **`56.1724`** (`Δ = +6.3774`)
+  - `mae`: val `38.0710` → test **`45.6290`** (`Δ = +7.5580`)
+  - `r2`: val `0.5151` → test **`0.4443`** (`Δ = -0.0708`)
+  - Residual summary: `mean = 8.1766`, `std = 55.9936`, `min = -134.8863`, `max = 107.0382`
+- **Verifikasi Operasional & Kunci**: `status = completed` (`stepsUsed = 34`, `approvals = 2`, `test_evaluated_once = true`, `probeBlocked = true`), 3 grafik PNG (`correlation_heatmap.png` 91.412 B, `eda_summary.png` 108.343 B, `model_comparison.png` 46.431 B), unduh `model.joblib` (`2.851` byte), prediksi valid HTTP `200` (`prediction = 157.5775`, `2253 ms`), input kosong HTTP `400`.
+
+---
+
+## 7. Audit Keamanan Menyeluruh (`docs/SECURITY.md`)
+
+| Kontrol | Status | Bukti Nyata |
 |---|---|---|
-| Enkripsi API key AES-256-GCM + IV acak | Terpenuhi | `src/lib/crypto.ts`; `instrumentation.ts` menolak start bila `APP_ENCRYPTION_KEY` tidak valid |
-| Penyembunyian API key di UI/API | Terpenuhi | Hanya mengembalikan `hasKey` dan 4 karakter terakhir; pesan error disanitasi |
-| Panggilan LLM hanya dari server | Terpenuhi | Semua adapter berjalan di Route Handler server |
-| Bind hanya localhost | Terpenuhi | `docker-compose.yml` mengikat `127.0.0.1:5432` dan `127.0.0.1:3000` |
-| Guard URL & redirect lintas host | Terpenuhi | `src/lib/url-guard.ts` (`http`/`https` saja, `redirect: "manual"`) |
-| Validasi Origin (CSRF) & Zod | Terpenuhi | Seluruh route `POST`/`PATCH`/`DELETE` memanggil `requireSameOrigin(request)` dan Zod |
-| Upload aman + cleanup file fisik | Terpenuhi | Magic bytes, maks 20 MB (dokumen) / 5 MB (gambar), UUID, path guard, dan hapus fisik otomatis saat dokumen/project/chat/pesan terhapus |
-| Header keamanan HTTP dasar | Terpenuhi | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin` (`poweredByHeader: false`) |
-| Markdown & Mermaid aman | Terpenuhi | Tanpa `rehype-raw`, filter `urlTransform`, Mermaid `securityLevel: "strict"` |
-| Mitigasi prompt injection | Terpenuhi | Pembingkaian `<dokumen_referensi>` dan `securityNotice` sebagai DATA |
+| API key AES-256-GCM & masked `GET` | Lulus | `crypto.ts`, `instrumentation.ts`; hanya `hasKey` + `keyLast4` |
+| Bind hanya localhost | Lulus | `docker inspect`: `app` → `127.0.0.1:3000`, `db` → `127.0.0.1:5432` |
+| `docker.sock` tidak di-mount di `app` | Lulus | `docker inspect hoshi-chatbot-app-1`: hanya volume `modelcache`, `uploads`, `workspaces` |
+| `sandbox-executor` di jaringan internal | Lulus | Hanya `hoshi-chatbot_sandbox_net` (`Internal = true`) |
+| Isolasi `hoshi-python-sandbox` | Lulus | Uji Fase 10: `uid=1000`, `gid=1000`, `leaked_secrets=[]`, internet diblokir, `data/raw` `EROFS` (errno 30), batas 1 CPU / 1 GB RAM / 128 PID, timeout kill `exitCode=137` |
+| Anti-SSRF `download_dataset` | Lulus | Unit test `harness-fase9.test.ts`: DNS + IPv4/IPv6 + redirect + batas 50 MB |
+| Path traversal & symlink escape | Lulus | Unit test symlink escape Linux (`lstat`+`realpath`); request path invalid ditolak `400`/`404` |
+| CSRF `Origin` & Zod | Lulus | `UPLOAD_CSRF=403`, `RUNS_CSRF=403`, `PREDICT_CSRF=403`, `MODEL_BAD_ID=400`, `MODEL_DL_BAD=400` |
+| Header keamanan HTTP | Lulus | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin` |
+| Approval gate & anti-leakage | Lulus | `waiting_approval` terverifikasi (tolak+catatan, setujui+diff, training, deploy); `test_evaluated_once` memblokir akses ulang `test.csv` (`probeBlocked=true`) |
+| Prompt injection & XSS | Lulus | Tag `<dokumen_referensi>`, `securityNotice` DATA, Markdown tanpa `rehype-raw`, Mermaid `strict` |
 
 ---
 
-## 6. Hasil Pengujian Aktual
+## 8. Keterbatasan & Pengembangan Lanjutan
 
-Seluruh pengujian dijalankan tanpa memakai API key eksternal asli (server tiruan lokal).
-
-- **Static Check** (`node:22-slim`):
-  - `npm run lint` (`eslint .`) → **lulus** (0 error, 0 warning).
-  - `npm run typecheck` (`tsc --noEmit`) → **lulus** (0 error).
-- **Unit & Route Test** (`vitest run`):
-  - **17/17 file, 53/53 test lulus** (2.80s), mencakup kriptografi, URL/redirect guard, origin CSRF, 3 adapter + tool calling paralel Anthropic, context builder, Markdown XSS guard, storage & chunking & retrieval RAG, kalkulator aman + proteksi prototype, agent loop (error recovery, batas 5 langkah, timeout, abort), mode/skills/magic-bytes gambar/settings/compare.
-- **Docker Build & Uji Volume Kosong** (`hoshi-clean-verify`, volume terpisah):
-  - `docker compose --profile full up --build -d` sukses (`next build` + standalone).
-  - Migrasi dan seed otomatis berjalan dari volume kosong: `skills = 4`, `settings = 3`.
-  - `/api/health` → `200 OK` (`{"status":"ok","db":"up","pgvector":true}`) dengan 3 header keamanan aktif.
-  - Status HTTP: `/` `200`, `/dashboard` `200`, `/projects` `200`, `/tools` `200`, `/settings` `200`, `/profile` `200`, `/analytics` `200`, `/tidak-ada` `404`.
-- **Playwright E2E** (`mcr.microsoft.com/playwright:v1.66.1-noble`, `--workers=1`):
-  - **9/9 test lulus** (23.9s): `agent`, `chat`, `fase6`, `projects-layout`, `providers`, `rag`, dan 3 `smoke`.
-  - Volume `/app/uploads` terverifikasi **kosong otomatis** sesudah `rag.spec.ts` dan `fase6.spec.ts` menghapus project/percakapan uji.
-- **Verifikasi Visual Responsif** (`1440×900` dan `390×844`):
-  - Seluruh halaman utama (`/`, `/chat/[id]`, `/dashboard`, `/projects`, `/tools`, `/settings`, `/profile`, `/analytics`) terverifikasi tanpa *horizontal overflow*, tanpa error konsol, dan tanpa request gagal (`4xx`/`5xx`).
-- **Data Demo Idempoten**:
-  - `npm run db:demo` dijalankan 2× beruntun menghasilkan tepat: `1` project, `1` percakapan demo, `2` pesan, `1` trace, `1` usage log, `0` provider, `4` skill bawaan.
+- **Pengujian LLM cloud nyata untuk 16 langkah penuh**: uji otomatis Fase 13 memakai driver mock LLM deterministik; eksekusi langsung dengan Gemini/NVIDIA/xAI/GPT/Claude memakai orkestrator dan tool yang sama persis, namun kualitas kepatuhan instruksi bergantung pada kapasitas model pilihan pengguna.
+- **Layanan/perangkat eksternal**: `web_search` (Tavily), model vision berbayar nyata, dan mikrofon fisik belum diuji otomatis.
+- **Kalibrasi RAG skala besar**: ambang `0.78` dikalibrasi pada korpus 6 halaman; koleksi PDF besar dapat memerlukan *hybrid search* atau *reranking*.
+- **Host Windows**: `npm` global host di `E:\node` bermasalah (`minipass`), sehingga build dan verifikasi dijalankan lewat Docker `node:22-slim` dan `mcr.microsoft.com/playwright:v1.66.1-noble`.
 
 ---
 
-## 7. Keterbatasan & Pengembangan Lanjutan
+## 9. Hasil Regresi Akhir (Fase 13)
 
-- **Pengenalan suara fisik & model vision asli**: E2E berjalan pada Chromium headless dengan server tiruan sehingga mikrofon fisik (`SpeechRecognition`) dan model vision berbayar nyata belum diuji langsung.
-- **Pencarian web (`web_search`)**: hanya logika ketersediaan (`TAVILY_API_KEY` kosong vs terisi) yang diuji karena tidak ada key Tavily di lingkungan uji.
-- **Kalibrasi RAG skala besar**: ambang `0.78` diuji pada dokumen 6 halaman; korpus kuliah yang jauh lebih besar dapat memerlukan *hybrid search* (BM25 + vektor) atau *reranking*.
-- **Peringatan kuota**: batas kuota token harian/bulanan bersifat informatif (banner peringatan & indikator warna bar `Usage`), tidak memblokir pengguna lokal secara keras.
-- **Lingkungan host Windows**: perintah `npm` bawaan di `E:\node` host mengalami konflik modul global lama (`minipass`); seluruh build & verifikasi dijalankan menggunakan container Docker `node:22-slim` dan `mcr.microsoft.com/playwright:v1.66.1-noble`.
+- **`npm run lint` (`eslint .`)**: lulus (`exit 0`, 0 error, 0 warning).
+- **`npm run typecheck` (`tsc --noEmit`)**: lulus (`exit 0`, 0 error).
+- **`npm run test` (`vitest run`)**: **21/21 file, 72/72 test lulus** (`3.52s`).
+- **Docker Build & Up (`docker compose --profile full up --build -d app`)**: lulus (`exit 0`), `db` healthy, `migrate` & `python-sandbox` exit 0, `sandbox-executor` & `app` aktif.
+- **Playwright E2E (`npx playwright test --workers=1 --reporter=list`)**: **10/10 lulus (`22.5s`)**:
+  - `agent-harness.spec.ts` (`4.6s`), `agent.spec.ts` (`1.8s`), `chat.spec.ts` (`2.6s`), `fase6.spec.ts` (`2.6s`), `projects-layout.spec.ts` (`2.1s`), `providers.spec.ts` (`1.3s`), `rag.spec.ts` (`4.5s`), `smoke.spec.ts` ×3 (`431ms`, `472ms`, `15ms`).
+- **Uji End-to-End 2 Dataset Publik (`scratch/run-fase13-e2e.mjs`)**: keduanya `status = completed`, `stepsUsed = 34`, `approvals = 2`, `test_evaluated_once = true`, `probeBlocked = true`, prediksi valid `200`, input kosong `400`, unduh `.joblib` berhasil.
 
----
+## 10. Cara Menjalankan
 
-## 8. Cara Menjalankan & Akun/Data Demo
-
-1. Salin `.env.example` menjadi `.env`, isi `POSTGRES_PASSWORD` dan `APP_ENCRYPTION_KEY` (`openssl rand -hex 32`).
+1. Salin `.env.example` menjadi `.env`, isi `POSTGRES_PASSWORD` dan `APP_ENCRYPTION_KEY` (`openssl rand -hex 32`). Opsional: `TAVILY_API_KEY`, `SANDBOX_EXECUTOR_TOKEN`.
 2. Jalankan `docker compose --profile full up --build -d`.
-3. (Opsional) Jalankan `npm run db:demo` untuk mengisi data contoh tanpa API key.
-4. Buka `http://127.0.0.1:3000`. Untuk chat langsung dengan AI, tambahkan provider (mis. Ollama, OpenRouter, Groq, OpenAI, Anthropic, atau Gemini) melalui halaman **Settings**.
+3. (Opsional) `npm run db:demo` untuk mengisi data contoh chat tanpa API key.
+4. Buka `http://127.0.0.1:3000`: gunakan **Chat** (`/`) atau **Data Agent** (`/agent`). Tambahkan provider LLM di **Settings**.

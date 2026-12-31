@@ -493,12 +493,24 @@ docker run --rm \
   npx playwright test --workers=1 --reporter=list
 ```
 
-> Catatan hasil akhir (Fase 7):
+> Catatan hasil akhir Track B (Fase 13):
 > - `lint` & `typecheck`: **0 error, 0 warning**.
-> - Unit test (`vitest run`): **17/17 file, 53/53 test lulus**.
-> - E2E (`playwright test`): **9/9 skenario lulus** (`agent`, `chat`, `fase6`, `projects-layout`, `providers`, `rag`, dan 3 `smoke`); volume `/app/uploads` otomatis bersih setelah pengujian.
-> - Uji Docker volume kosong terisolasi (`hoshi-clean-verify`): migrasi & seed otomatis (`skills=4`, `settings=3`), `/api/health` sehat dengan header keamanan, seluruh route `200`, `/tidak-ada` `404`.
-> - Seluruh pengujian otomatis memakai **server tiruan lokal**, tanpa API key asli.
+> - Unit test (`vitest run`): **21/21 file, 72/72 test lulus**.
+> - E2E (`playwright test`): **10/10 skenario lulus** (`agent-harness`, `agent`, `chat`, `fase6`, `projects-layout`, `providers`, `rag`, dan 3 `smoke`).
+> - Uji end-to-end Data Agent Harness nyata (`Breast Cancer Wisconsin` klasifikasi & `Diabetes` regresi) lulus penuh dari Operasi 1 → Gate → Operasi 2 → `deploy_model` → HTTP `/predict` (valid `200`, invalid `400`, download `.joblib`) — rincian lengkap angka nyata ada di [LAPORAN_TUGAS.md](LAPORAN_TUGAS.md).
+
+## Track B: Data Agent Harness (Solo Agent)
+
+Selain chat biasa (`/` dan `/chat/[id]`), HOSHI memiliki mode **`Data Agent`** (`/agent` dan `/agent/[runId]`) untuk menjalankan siklus analisis data hingga pemodelan ML dan deployment endpoint prediksi lokal:
+
+- **Otak Agent Fleksibel**: mendukung Gemini, **NVIDIA NIM** (`https://integrate.api.nvidia.com/v1`), **Grok (xAI)** (`https://api.x.ai/v1`), OpenAI, Anthropic, OpenRouter, Groq, DeepSeek, Ollama, LM Studio, dan endpoint OpenAI-compatible lainnya (total **10 preset**).
+- **Dokumen Harness Runtime** (`harness/`): `MASTER_PROMPT.md` (orkestrator), `OPERASI_1.md` (8 langkah analisis data), dan `OPERASI_2.md` (8 langkah pemodelan & deployment). Operasi 2 dikunci oleh **Gate Check deterministik** sampai seluruh output Operasi 1 valid.
+- **8 Tool Terisolasi**: `web_search`, `download_dataset` (anti-SSRF DNS+IPv4/IPv6+redirect, maks 50 MB, `SOURCES.json` + SHA-256), `list_files`, `read_file`, `write_file`, `edit_file`, `run_python`, dan `deploy_model`.
+- **Keamanan Sandbox (Opsi A)**: `app` tidak mem-mount `/var/run/docker.sock`. Eksekusi Python & inferensi model dikirim ke `sandbox-executor` di jaringan internal `sandbox_net` (`internal: true`) yang menjalankan container ephemeral `hoshi-python-sandbox:latest` (`--rm`, `--network none`, `--user 1000:1000`, `--read-only`, `1 CPU / 1 GB RAM / 128 PID`, `data/raw:ro`, tanpa database & API key).
+- **Kendali Pengguna & Anti-Leakage**: batas langkah default `30` (`5–100`), tombol **Stop** (abort LLM + `docker kill`) & **Lanjutkan**, retry otomatis maks `3×` pada error Python, status `waiting_approval` persisten sebelum unduh/timpa/edit/training/deploy, serta kunci permanen `test_evaluated_once`.
+- **UI & Uji Prediksi**: stepper Operasi 1 → Gate → Operasi 2, kartu persetujuan + diff preview, streaming log SSE non-blocking, tabel perbandingan model (baseline + ≥ 3 algoritma, Validation vs Test), galeri grafik PNG + unduh laporan/`model.joblib`, dan form uji prediksi ke `POST /api/agent/models/[id]/predict`.
+- **Endpoint Data Agent**: `/api/agent/datasets/upload`, `/api/agent/runs`, `/api/agent/runs/[id]{,/stream,/stop,/resume,/approve,/files}`, dan `/api/agent/models/[id]{,/predict,/download}`.
+- **Token Internal Opsional**: isi `SANDBOX_EXECUTOR_TOKEN` di `.env` untuk mengamankan komunikasi internal `app` → `sandbox-executor`.
 
 ---
 
@@ -581,7 +593,13 @@ Seluruh fase tercatat rapi di [docs/plan/PROGRESS.md](docs/plan/PROGRESS.md):
 | **4** | Pipeline RAG lokal (`unpdf`, `mammoth`, `multilingual-e5-small`, `pgvector`), sitasi halaman, evaluasi `hit@5`/`MRR` | `ad020a5` |
 | **5** | Registry tool, agent loop (5 langkah / 20s), 4 tool (`calculator` aman, waktu, RAG, web), `/tools`, `Jejak Proses` | `1035475` |
 | **6** | Mode & Skills kustom, suara, vision + guard, Bandingkan Model, Mermaid strict, `/dashboard`, `/analytics`, `/profile` | `f793ac5` |
-| **7** | Finalisasi keamanan, cleanup fisik `uploads/`, auto-seed Docker, halaman 404/error, data demo, README & laporan | `363ed00` |
+| **0–7** | Track A: Multi-LLM chatbot, RAG lokal, agent tools, Mode/Skills, Voice/Vision, Bandingkan Model, Mermaid, Dashboard/Analytics/Profile, audit keamanan | `0ee4278`..`75638f6` |
+| **8** | Preset NVIDIA NIM & xAI Grok, fallback `stream_options`, dokumen `harness/*.md`, `loader.ts`/`gate.ts`, migrasi DB aditif (17 tabel) | `d84c6dd` |
+| **9** | Anti-SSRF `dataset-url-guard.ts`, workspace sandboxed (`data/raw` read-only + SHA-256), tools file/dataset, `/api/agent/datasets/upload` | `f9a4bd9` |
+| **10** | Sandbox Docker Opsi A (`python-sandbox` + `sandbox-executor`), `run_python`, `deploy_model`, API `/api/agent/models/[id]{,/predict,/download}` | `6c7a6b9` |
+| **11** | Orkestrator `orchestrator.ts` (Op 1 → Gate → Op 2, retry 3×, approval persisten, `test_evaluated_once`, Stop/Resume), 7 API `/api/agent/runs/*` | `d9b3fea` |
+| **12** | UI `/agent` & `/agent/[runId]`, perbaikan abort SSE & race Stop/Resume & `listWorkspaceFiles` root, Playwright E2E `agent-harness.spec.ts` | `ebdb200` |
+| **13** | Uji end-to-end penuh 1 klasifikasi + 1 regresi nyata, audit keamanan & regresi penuh, pembaruan docs, `README.md`, & `LAPORAN_TUGAS.md` | commit terbaru di `main` |
 
 ---
 

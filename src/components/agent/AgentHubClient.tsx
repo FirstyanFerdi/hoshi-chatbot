@@ -676,7 +676,7 @@ export function AgentHubClient({
                       </p>
 
                       <p className="text-[11px] text-muted">
-                        Operasi {run.currentOperation} · Langkah {run.currentStep}/8 ·
+                        Operasi {run.currentOperation} · Langkah {Math.min(run.currentStep, 8)}/8 ·
                         Kuota {run.stepsUsed}/{run.maxSteps} ·{" "}
                         {formatDateTimeID(run.updatedAt)}
                       </p>
