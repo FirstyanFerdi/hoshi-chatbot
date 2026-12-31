@@ -95,6 +95,28 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     supportsTools: true,
     supportsVision: true,
   },
+  {
+    id: "nvidia",
+    label: "NVIDIA NIM",
+    name: "NVIDIA NIM",
+    type: "openai_compatible",
+    baseUrl: "https://integrate.api.nvidia.com/v1",
+    requiresKey: true,
+    supportsTools: true,
+    supportsVision: false,
+    hint: "API key dari build.nvidia.com. Pilih model instruksi/agentic (mis. seri Nemotron/Llama Instruct) untuk mendukung tool calling.",
+  },
+  {
+    id: "xai",
+    label: "Grok (xAI)",
+    name: "xAI Grok",
+    type: "openai_compatible",
+    baseUrl: "https://api.x.ai/v1",
+    requiresKey: true,
+    supportsTools: true,
+    supportsVision: true,
+    hint: "API key dari console xAI. Daftar model diambil dari /v1/models atau dapat diketik manual.",
+  },
 ] as const;
 
 export const PROVIDER_TYPE_LABELS: Record<ProviderType, string> = {

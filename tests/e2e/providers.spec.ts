@@ -37,6 +37,14 @@ test("CRUD provider di /settings dengan server tiruan tanpa membocorkan API key"
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL(/\/settings$/);
 
+    // Preset NVIDIA NIM & Grok (xAI) mengisi Base URL resmi
+    await page.getByRole("button", { name: "NVIDIA NIM" }).click();
+    await expect(page.getByLabel("Base URL")).toHaveValue(
+      "https://integrate.api.nvidia.com/v1",
+    );
+    await page.getByRole("button", { name: "Grok (xAI)" }).click();
+    await expect(page.getByLabel("Base URL")).toHaveValue("https://api.x.ai/v1");
+
     // Preset Ollama mengisi Base URL & menampilkan petunjuk Docker
     await page.getByRole("button", { name: "Ollama" }).click();
     await expect(page.getByLabel("Base URL")).toHaveValue("http://localhost:11434/v1");
@@ -65,11 +73,14 @@ test("CRUD provider di /settings dengan server tiruan tanpa membocorkan API key"
     expect(rawJson).not.toContain("apiKeyEncrypted");
     expect(rawJson).toContain('"keyLast4":"9876"');
 
-    // Ambil model dan pilih model default
-    await page.getByRole("button", { name: "Ambil Model" }).click();
-    await expect(page.getByRole("button", { name: "mock-model-alpha" })).toBeVisible();
-    await page.getByRole("button", { name: "mock-model-alpha" }).click();
-    await expect(page.getByText("Model: mock-model-alpha")).toBeVisible();
+    // Ambil model dan pilih model default (tercakup ke kartu provider mock)
+    const mockCard = page.locator("li", {
+      has: page.getByRole("heading", { name: "Mock Lokal E2E" }),
+    });
+    await mockCard.getByRole("button", { name: "Ambil Model" }).click();
+    await expect(mockCard.getByRole("button", { name: "mock-model-alpha" })).toBeVisible();
+    await mockCard.getByRole("button", { name: "mock-model-alpha" }).click();
+    await expect(mockCard.getByText("Model: mock-model-alpha")).toBeVisible();
 
     // Edit nama tanpa mengisi ulang key -> key lama tetap tersimpan
     await page.getByRole("button", { name: "Edit Mock Lokal E2E" }).click();

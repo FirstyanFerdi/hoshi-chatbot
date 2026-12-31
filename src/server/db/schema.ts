@@ -289,3 +289,194 @@ export const settings = pgTable("settings", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+// --- Track B: Data Agent Harness (skema aditif; tidak mengubah tabel lama) ---
+
+export const harnessRunStatusEnum = pgEnum("harness_run_status", [
+  "running",
+  "waiting_approval",
+  "paused",
+  "completed",
+  "failed",
+  "stopped",
+]);
+
+export const harnessStepStatusEnum = pgEnum("harness_step_status", [
+  "pending",
+  "running",
+  "waiting_approval",
+  "passed",
+  "failed",
+  "skipped",
+]);
+
+export const harnessEventKindEnum = pgEnum("harness_event_kind", [
+  "status",
+  "thought",
+  "tool_call",
+  "tool_result",
+  "python_run",
+  "approval_request",
+  "approval_decision",
+  "gate_check",
+  "error",
+  "usage",
+]);
+
+export const harnessApprovalStatusEnum = pgEnum("harness_approval_status", [
+  "pending",
+  "approved",
+  "rejected",
+]);
+
+export const modelProblemTypeEnum = pgEnum("model_problem_type", [
+  "classification",
+  "regression",
+]);
+
+export const harnessRuns = pgTable(
+  "harness_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id").references(() => conversations.id, {
+      onDelete: "set null",
+    }),
+    providerId: uuid("provider_id").references(() => providers.id, {
+      onDelete: "set null",
+    }),
+    model: text("model").notNull(),
+    goal: text("goal").notNull(),
+    status: harnessRunStatusEnum("status").notNull().default("paused"),
+    currentOperation: integer("current_operation").notNull().default(1),
+    currentStep: integer("current_step").notNull().default(1),
+    maxSteps: integer("max_steps").notNull().default(30),
+    stepsUsed: integer("steps_used").notNull().default(0),
+    testEvaluatedOnce: boolean("test_evaluated_once").notNull().default(false),
+    config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
+    error: text("error"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("harness_runs_project_idx").on(table.projectId),
+    index("harness_runs_status_idx").on(table.status),
+    index("harness_runs_created_idx").on(table.createdAt),
+  ],
+);
+
+export const harnessSteps = pgTable(
+  "harness_steps",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => harnessRuns.id, { onDelete: "cascade" }),
+    operation: integer("operation").notNull(),
+    stepNumber: integer("step_number").notNull(),
+    stepKey: text("step_key").notNull(),
+    title: text("title").notNull(),
+    status: harnessStepStatusEnum("status").notNull().default("pending"),
+    retryCount: integer("retry_count").notNull().default(0),
+    expectedOutputs: jsonb("expected_outputs").$type<string[]>().notNull().default([]),
+    verifiedOutputs: jsonb("verified_outputs").$type<string[]>().notNull().default([]),
+    summary: text("summary"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("harness_steps_run_op_step_idx").on(
+      table.runId,
+      table.operation,
+      table.stepNumber,
+    ),
+  ],
+);
+
+export const harnessEvents = pgTable(
+  "harness_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => harnessRuns.id, { onDelete: "cascade" }),
+    stepId: uuid("step_id").references(() => harnessSteps.id, {
+      onDelete: "set null",
+    }),
+    seq: integer("seq").notNull(),
+    kind: harnessEventKindEnum("kind").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("harness_events_run_seq_idx").on(table.runId, table.seq)],
+);
+
+export const harnessApprovals = pgTable(
+  "harness_approvals",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => harnessRuns.id, { onDelete: "cascade" }),
+    stepId: uuid("step_id").references(() => harnessSteps.id, {
+      onDelete: "set null",
+    }),
+    toolName: text("tool_name").notNull(),
+    title: text("title").notNull(),
+    summary: text("summary").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+    status: harnessApprovalStatusEnum("status").notNull().default("pending"),
+    decisionNote: text("decision_note"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("harness_approvals_run_status_idx").on(table.runId, table.status),
+  ],
+);
+
+export const deployedModels = pgTable(
+  "deployed_models",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => harnessRuns.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    problemType: modelProblemTypeEnum("problem_type").notNull(),
+    targetColumn: text("target_column").notNull(),
+    algorithm: text("algorithm").notNull(),
+    primaryMetricName: text("primary_metric_name").notNull(),
+    validationMetrics: jsonb("validation_metrics")
+      .$type<Record<string, number | string>>()
+      .notNull()
+      .default({}),
+    testMetrics: jsonb("test_metrics")
+      .$type<Record<string, number | string>>()
+      .notNull()
+      .default({}),
+    featureSchema: jsonb("feature_schema")
+      .$type<Array<Record<string, unknown>>>()
+      .notNull()
+      .default([]),
+    artifactPath: text("artifact_path").notNull(),
+    datasetSource: text("dataset_source"),
+    datasetLicense: text("dataset_license"),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("deployed_models_project_idx").on(table.projectId),
+    index("deployed_models_run_idx").on(table.runId),
+  ],
+);

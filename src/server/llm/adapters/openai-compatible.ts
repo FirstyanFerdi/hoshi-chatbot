@@ -201,6 +201,21 @@ export const openaiCompatibleAdapter: LLMAdapter = {
         signal,
       });
 
+      // Sebagian endpoint OpenAI-compatible (mis. varian NVIDIA/proxy tertentu) menolak stream_options.
+      if (!response.ok && response.status === 400) {
+        const peekText = await response.clone().text().catch(() => "");
+        if (/stream_options|include_usage/i.test(peekText)) {
+          delete body.stream_options;
+          response = await safeFetch(url, {
+            method: "POST",
+            headers: buildHeaders(cfg.apiKey),
+            body: JSON.stringify(body),
+            timeoutMs: cfg.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+            signal,
+          });
+        }
+      }
+
       if (!response.ok) {
         const err = await mapHttpError(response, cfg.apiKey);
         yield { type: "error", code: err.code, message: err.message };
