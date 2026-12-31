@@ -69,7 +69,7 @@ export function getWorkspaceDir(
 ): string {
   const safeId = assertValidProjectId(projectId);
   const root = path.resolve(baseRoot);
-  const ws = path.resolve(root, safeId);
+  const ws = path.resolve(/*turbopackIgnore: true*/ root, safeId);
   if (!ws.startsWith(`${root}${path.sep}`)) {
     throw new WorkspaceError("INVALID_PATH", "Jalur workspace tidak aman.");
   }
@@ -83,7 +83,7 @@ export async function ensureWorkspace(
   const ws = getWorkspaceDir(projectId, baseRoot);
   await mkdir(ws, { recursive: true });
   for (const sub of WORKSPACE_SUBDIRS) {
-    await mkdir(path.join(ws, sub), { recursive: true });
+    await mkdir(path.join(/*turbopackIgnore: true*/ ws, sub), { recursive: true });
   }
   return ws;
 }
@@ -159,7 +159,7 @@ export async function resolveWorkspacePath(
   options: { baseRoot?: string; allowRoot?: boolean } = {},
 ): Promise<{ absPath: string; relPath: string; wsDir: string }> {
   const wsDir = await ensureWorkspace(projectId, options.baseRoot);
-  const wsRootReal = await realpath(wsDir);
+  const wsRootReal = await realpath(/*turbopackIgnore: true*/ wsDir);
   const normalized = normalizeRelPath(rawRelPath);
 
   if (!normalized && !options.allowRoot) {

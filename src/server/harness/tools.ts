@@ -6,6 +6,8 @@ import {
   safeDownloadDataset,
 } from "@/lib/dataset-url-guard";
 import { webSearchTool } from "@/server/agent/tools";
+import { deployModelArtifact, featureSchemaItemSchema } from "./deploy";
+import { executePythonInSandbox } from "./python-runner";
 import {
   editWorkspaceFile,
   inspectWriteTarget,
@@ -18,10 +20,13 @@ import {
 
 export interface HarnessToolContext {
   projectId: string;
+  runId?: string;
   baseRoot?: string;
   signal: AbortSignal;
   /** Menandai aksi sudah disetujui user melalui kartu approval UI. */
   approved?: boolean;
+  /** Callback opsional untuk melacak executionId agar Stop bisa menghentikan container Python. */
+  onExecutionStart?: (executionId: string) => void;
 }
 
 export interface ApprovalRequirement {
@@ -333,6 +338,202 @@ export const harnessWebSearchTool: HarnessTool<typeof harnessWebSearchSchema> = 
   },
 };
 
+const runPythonSchema = z
+  .object({
+    scriptPath: z
+      .string()
+      .trim()
+      .min(1)
+      .max(240)
+      .optional()
+      .describe("Jalur skrip .py relatif di workspace, mis. 'scripts/01_inspect.py'."),
+    code: z
+      .string()
+      .max(200_000)
+      .optional()
+      .describe("Kode Python langsung (otomatis disimpan ke scripts/_run_*.py sebelum dieksekusi)."),
+    phase: z
+      .enum(["analysis", "training"])
+      .default("analysis")
+      .describe("Gunakan 'training' saat melatih model ML agar meminta persetujuan pengguna."),
+    timeoutSec: z.number().int().min(5).max(300).optional(),
+  })
+  .refine((d) => Boolean(d.scriptPath || (d.code && d.code.trim().length > 0)), {
+    error: "Isi scriptPath atau code Python yang akan dijalankan.",
+  });
+
+export const runPythonTool: HarnessTool<typeof runPythonSchema> = {
+  name: "run_python",
+  description:
+    "Menjalankan skrip Python (pandas, numpy, scipy, statsmodels, matplotlib, seaborn, scikit-learn, openpyxl, joblib) di container Docker terisolasi: tanpa internet, non-root, batas 1 CPU / 1 GB RAM, data/raw read-only, tanpa akses database/API key. Fase 'training' wajib persetujuan pengguna.",
+  schema: runPythonSchema,
+  async checkApproval(args) {
+    if (args.phase !== "training") return null;
+    const timeout = args.timeoutSec ?? 300;
+    return {
+      title: `Jalankan pelatihan model (${args.scriptPath ?? "skrip baru"})`,
+      summary: `Agent meminta izin menjalankan Python fase training di sandbox terisolasi (batas 1 CPU, 1 GB RAM, timeout ${timeout} detik).`,
+      payload: {
+        scriptPath: args.scriptPath ?? null,
+        codePreview: args.code ? args.code.slice(0, 800) : null,
+        phase: args.phase,
+        timeoutSec: timeout,
+      },
+    };
+  },
+  async execute(args, ctx) {
+    if (args.phase === "training" && !ctx.approved) {
+      throw new WorkspaceError(
+        "OVERWRITE_REQUIRED",
+        "Menjalankan pelatihan model (phase='training') memerlukan persetujuan pengguna terlebih dahulu.",
+        409,
+      );
+    }
+
+    let relScript = args.scriptPath;
+    if (!relScript && args.code) {
+      relScript = `scripts/_run_${Date.now()}.py`;
+      await writeWorkspaceFile(ctx.projectId, relScript, args.code, {
+        baseRoot: ctx.baseRoot,
+        allowOverwrite: false,
+      });
+    } else if (relScript && args.code) {
+      await writeWorkspaceFile(ctx.projectId, relScript, args.code, {
+        baseRoot: ctx.baseRoot,
+        allowOverwrite: Boolean(ctx.approved),
+      });
+    }
+
+    if (!relScript || !relScript.endsWith(".py")) {
+      throw new WorkspaceError(
+        "INVALID_PATH",
+        "File yang dijalankan harus berekstensi .py di dalam workspace.",
+      );
+    }
+
+    const beforeCharts = new Set(
+      (await listWorkspaceFiles(ctx.projectId, "artifacts/charts", ctx.baseRoot).catch(() => []))
+        .filter((e) => e.kind === "file" && e.path.toLowerCase().endsWith(".png"))
+        .map((e) => `${e.path}:${e.size}:${e.modifiedAt}`),
+    );
+
+    const executionId = `py-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    ctx.onExecutionStart?.(executionId);
+
+    const timeoutSec =
+      args.timeoutSec ?? (args.phase === "training" ? 300 : 120);
+
+    const res = await executePythonInSandbox({
+      executionId,
+      projectId: ctx.projectId,
+      scriptPath: relScript,
+      timeoutSec,
+      cpus: 1,
+      memoryMb: 1024,
+      signal: ctx.signal,
+    });
+
+    const afterCharts = (
+      await listWorkspaceFiles(ctx.projectId, "artifacts/charts", ctx.baseRoot).catch(() => [])
+    )
+      .filter((e) => e.kind === "file" && e.path.toLowerCase().endsWith(".png"))
+      .filter((e) => !beforeCharts.has(`${e.path}:${e.size}:${e.modifiedAt}`))
+      .map((e) => e.path);
+
+    const statusLabel = res.timedOut
+      ? `timeout setelah ${timeoutSec} dtk`
+      : res.killed
+        ? "dihentikan pengguna"
+        : `exit ${res.exitCode}`;
+
+    return {
+      summary: `run_python ${relScript}: ${statusLabel} (${res.durationMs} ms${afterCharts.length > 0 ? `, ${afterCharts.length} grafik baru` : ""}).`,
+      data: {
+        scriptPath: relScript,
+        phase: args.phase,
+        ...res,
+        newCharts: afterCharts,
+      },
+    };
+  },
+};
+
+const deployModelSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  problemType: z.enum(["classification", "regression"]),
+  targetColumn: z.string().trim().min(1).max(120),
+  algorithm: z.string().trim().min(2).max(120),
+  primaryMetricName: z.string().trim().min(1).max(60),
+  validationMetrics: z.record(z.string(), z.union([z.number(), z.string()])),
+  testMetrics: z.record(z.string(), z.union([z.number(), z.string()])),
+  featureSchema: z.array(featureSchemaItemSchema).min(1),
+  sourceModelRelPath: z
+    .string()
+    .trim()
+    .optional()
+    .describe("Default: 'models/best/model.joblib'."),
+  datasetSource: z.string().trim().max(300).optional(),
+  datasetLicense: z.string().trim().max(120).optional(),
+});
+
+export const deployModelTool: HarnessTool<typeof deployModelSchema> = {
+  name: "deploy_model",
+  description:
+    "Mendaftarkan model terbaik dari models/best/ ke models/deployed/ dan mengaktifkan endpoint prediksi lokal HOSHI. Wajib persetujuan pengguna.",
+  schema: deployModelSchema,
+  async checkApproval(args) {
+    return {
+      title: `Deploy model ${args.name}`,
+      summary: `Aktifkan ${args.algorithm} (${args.problemType}) ke endpoint prediksi lokal. Metrik utama ${args.primaryMetricName}: val=${String(args.validationMetrics[args.primaryMetricName] ?? "-")}, test=${String(args.testMetrics[args.primaryMetricName] ?? "-")}.`,
+      payload: {
+        name: args.name,
+        problemType: args.problemType,
+        targetColumn: args.targetColumn,
+        algorithm: args.algorithm,
+        primaryMetricName: args.primaryMetricName,
+        validationMetrics: args.validationMetrics,
+        testMetrics: args.testMetrics,
+        featureCount: args.featureSchema.length,
+        sourceModelRelPath: args.sourceModelRelPath ?? "models/best/model.joblib",
+      },
+    };
+  },
+  async execute(args, ctx) {
+    if (!ctx.approved) {
+      throw new WorkspaceError(
+        "OVERWRITE_REQUIRED",
+        "Deployment model memerlukan persetujuan pengguna terlebih dahulu.",
+        409,
+      );
+    }
+    if (!ctx.runId) {
+      throw new Error("runId wajib tersedia untuk melakukan deploy model.");
+    }
+
+    const deployed = await deployModelArtifact({
+      runId: ctx.runId,
+      projectId: ctx.projectId,
+      name: args.name,
+      problemType: args.problemType,
+      targetColumn: args.targetColumn,
+      algorithm: args.algorithm,
+      primaryMetricName: args.primaryMetricName,
+      validationMetrics: args.validationMetrics,
+      testMetrics: args.testMetrics,
+      featureSchema: args.featureSchema,
+      sourceModelRelPath: args.sourceModelRelPath,
+      datasetSource: args.datasetSource,
+      datasetLicense: args.datasetLicense,
+      baseRoot: ctx.baseRoot,
+    });
+
+    return {
+      summary: `Model "${deployed.name}" aktif di ${deployed.predictEndpoint}.`,
+      data: deployed,
+    };
+  },
+};
+
 export const HARNESS_FILE_AND_DATASET_TOOLS = [
   harnessWebSearchTool,
   downloadDatasetTool,
@@ -340,4 +541,10 @@ export const HARNESS_FILE_AND_DATASET_TOOLS = [
   readFileTool,
   writeFileTool,
   editFileTool,
+] as const;
+
+export const ALL_HARNESS_TOOLS = [
+  ...HARNESS_FILE_AND_DATASET_TOOLS,
+  runPythonTool,
+  deployModelTool,
 ] as const;

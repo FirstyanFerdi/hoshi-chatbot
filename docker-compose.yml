@@ -24,6 +24,29 @@ services:
     depends_on:
       db: { condition: service_healthy }
 
+  python-sandbox:
+    profiles: ["full"]
+    build: { context: ./docker/python-sandbox }
+    image: hoshi-python-sandbox:latest
+    command: ["python3", "-c", "print('hoshi-python-sandbox image ready')"]
+    restart: "no"
+
+  sandbox-executor:
+    profiles: ["full"]
+    build: { context: ./docker/sandbox-executor }
+    environment:
+      PORT: "4100"
+      SANDBOX_IMAGE: hoshi-python-sandbox:latest
+      WORKSPACES_VOLUME_NAME: hoshi-chatbot_workspaces
+      SANDBOX_EXECUTOR_TOKEN: ${SANDBOX_EXECUTOR_TOKEN:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - workspaces:/workspaces:ro
+    networks:
+      - sandbox_net
+    depends_on:
+      python-sandbox: { condition: service_completed_successfully }
+
   app:
     profiles: ["full"]
     build: { context: ., target: runner }
@@ -31,15 +54,28 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY}
       TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      SANDBOX_EXECUTOR_URL: http://sandbox-executor:4100
+      SANDBOX_EXECUTOR_TOKEN: ${SANDBOX_EXECUTOR_TOKEN:-}
     ports: ["127.0.0.1:3000:3000"]
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - uploads:/app/uploads
+      - workspaces:/app/workspaces
       - modelcache:/app/.cache
+    networks:
+      - default
+      - sandbox_net
     depends_on:
       migrate: { condition: service_completed_successfully }
+      sandbox-executor: { condition: service_started }
+
+networks:
+  sandbox_net:
+    internal: true
 
 volumes:
   pgdata:
   uploads:
+  workspaces:
+    name: hoshi-chatbot_workspaces
   modelcache:
