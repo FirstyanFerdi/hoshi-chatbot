@@ -1,5 +1,5 @@
 # Progress
-Fase aktif: 8
+Fase aktif: 9
 
 | Fase | Status | Disetujui | Catatan |
 |---|---|---|---|
@@ -15,8 +15,8 @@ Fase aktif: 8
 ## Track B: Data Agent Harness
 | Fase | Status | Disetujui | Catatan |
 |---|---|---|---|
-| 8 | selesai | menunggu | Preset NVIDIA NIM (`https://integrate.api.nvidia.com/v1`) & xAI Grok (`https://api.x.ai/v1`), fallback `stream_options` HTTP 400 di `openai-compatible`, dokumen `harness/{MASTER_PROMPT,OPERASI_1,OPERASI_2}.md` (8+8 langkah lengkap), `loader.ts` & `gate.ts`, migrasi Drizzle aditif `0001_cuddly_snowbird.sql` (total 17 tabel, diuji idempoten 2×); lint/typecheck lulus, unit 18/18 file (58/58 test) lulus. |
-| 9 | belum | - | Workspace per project, imutabilitas `data/raw/`, guard anti-SSRF `download_dataset`, tools file. |
+| 8 | selesai | ya | Preset NVIDIA NIM (`https://integrate.api.nvidia.com/v1`) & xAI Grok (`https://api.x.ai/v1`), fallback `stream_options` HTTP 400 di `openai-compatible`, dokumen `harness/{MASTER_PROMPT,OPERASI_1,OPERASI_2}.md` (8+8 langkah lengkap), `loader.ts` & `gate.ts`, migrasi Drizzle aditif `0001_cuddly_snowbird.sql` (total 17 tabel, diuji idempoten 2×); lint/typecheck lulus, unit 18/18 file (58/58 test) lulus, commit `d84c6dd`. |
+| 9 | selesai | menunggu | `dataset-url-guard.ts` (anti-SSRF DNS+IPv4/IPv6+redirect+50 MB), `workspace.ts` (per project UUID, anti-traversal/symlink, `data/raw` read-only `0o444` & `SOURCES.json` + SHA-256), tools `list_files`/`read_file`/`write_file`/`edit_file`/`download_dataset`/`web_search` (approval sebelum overwrite/edit/download), endpoint `/api/agent/datasets/upload`; lint/typecheck lulus, unit 19/19 file (65/65 test) lulus. |
 | 10 | belum | - | Container Docker `python-sandbox` terisolasi (`run_python`) & `deploy_model` + endpoint prediksi lokal. |
 | 11 | belum | - | Agent loop Data Agent (default 30 langkah, Stop, retry 3×, approval gate, resume, test-once). |
 | 12 | belum | - | UI `/agent` & `/agent/[runId]` (stepper, approval card, kode/tabel/grafik, unduh, form prediksi). |

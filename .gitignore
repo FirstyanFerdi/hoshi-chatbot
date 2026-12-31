@@ -19,6 +19,7 @@ next-env.d.ts
 
 # Local runtime data & dumps
 uploads
+workspaces
 .cache
 *.sql
 !docker/init.sql
