@@ -335,6 +335,47 @@ export const modelProblemTypeEnum = pgEnum("model_problem_type", [
   "regression",
 ]);
 
+export const harnessComparisons = pgTable(
+  "harness_comparisons",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    projectId: uuid("project_id").references(() => projects.id, {
+      onDelete: "set null",
+    }),
+    label: text("label").notNull(),
+    datasetFilename: text("dataset_filename").notNull(),
+    datasetSha256: text("dataset_sha256").notNull(),
+    goal: text("goal").notNull(),
+    approvedPlanJson: jsonb("approved_plan_json").$type<Record<string, unknown> | null>(),
+    randomSeed: integer("random_seed").notNull().default(42),
+    maxSteps: integer("max_steps").notNull().default(40),
+    projectAId: uuid("project_a_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    projectBId: uuid("project_b_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    runAId: uuid("run_a_id"),
+    runBId: uuid("run_b_id"),
+    providerAId: uuid("provider_a_id").references(() => providers.id, {
+      onDelete: "set null",
+    }),
+    providerBId: uuid("provider_b_id").references(() => providers.id, {
+      onDelete: "set null",
+    }),
+    modelA: text("model_a").notNull(),
+    modelB: text("model_b").notNull(),
+    status: text("status").notNull().default("running"),
+    summaryJson: jsonb("summary_json").$type<Record<string, unknown> | null>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("harness_comparisons_created_idx").on(table.createdAt),
+    index("harness_comparisons_status_idx").on(table.status),
+  ],
+);
+
 export const harnessRuns = pgTable(
   "harness_runs",
   {
@@ -361,6 +402,9 @@ export const harnessRuns = pgTable(
     leakageAuditJson: jsonb("leakage_audit_json").$type<Record<string, unknown> | null>(),
     explainabilityJson: jsonb("explainability_json").$type<Record<string, unknown> | null>(),
     dataHealthJson: jsonb("data_health_json").$type<Record<string, unknown> | null>(),
+    comparisonId: uuid("comparison_id").references(() => harnessComparisons.id, {
+      onDelete: "set null",
+    }),
     testEvaluatedOnce: boolean("test_evaluated_once").notNull().default(false),
     config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
     error: text("error"),

@@ -396,6 +396,8 @@ export async function createAgentRun(params: {
   maxSteps: number;
   randomSeed?: number;
   requirePlanApproval?: boolean;
+  approvedPlanOverride?: HarnessPlanDTO | null;
+  comparisonId?: string | null;
   parentExperimentId?: string | null;
   extraConfig?: Record<string, unknown>;
   baseRoot?: string;
@@ -405,9 +407,12 @@ export async function createAgentRun(params: {
   await ensureWorkspace(params.projectId, baseRoot);
   const docs = await loadHarnessDocuments(params.harnessDir);
   const randomSeed = params.randomSeed ?? 42;
-  const requirePlan = Boolean(params.requirePlanApproval);
-  const planJson = buildDefaultPlan(docs, params.goal, randomSeed);
-  if (!requirePlan) {
+  const requirePlan = params.approvedPlanOverride
+    ? false
+    : Boolean(params.requirePlanApproval);
+  const planJson =
+    params.approvedPlanOverride ?? buildDefaultPlan(docs, params.goal, randomSeed);
+  if (!requirePlan && !planJson.approvedAt) {
     planJson.approvedAt = new Date().toISOString();
   }
 
@@ -427,6 +432,7 @@ export async function createAgentRun(params: {
       randomSeed,
       planStatus: requirePlan ? "pending_approval" : "approved",
       planJson: planJson as unknown as Record<string, unknown>,
+      comparisonId: params.comparisonId ?? null,
       testEvaluatedOnce: false,
       config: {
         ...(params.extraConfig ?? {}),

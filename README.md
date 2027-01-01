@@ -515,8 +515,30 @@ Selain chat biasa (`/` dan `/chat/[id]`), HOSHI memiliki mode **`Data Agent`** (
 - **Keamanan Sandbox (Opsi A)**: `app` tidak mem-mount `/var/run/docker.sock`. Eksekusi Python & inferensi model dikirim ke `sandbox-executor` di jaringan internal `sandbox_net` (`internal: true`) yang menjalankan container ephemeral `hoshi-python-sandbox:latest` (`--rm`, `--network none`, `--user 1000:1000`, `--read-only`, `1 CPU / 1 GB RAM / 128 PID`, `data/raw:ro`, tanpa database & API key).
 - **Kendali Pengguna & Anti-Leakage**: batas langkah default `30` (`5–100`), tombol **Stop** (abort LLM + `docker kill`) & **Lanjutkan**, retry otomatis maks `3×` pada error Python, status `waiting_approval` persisten sebelum unduh/timpa/edit/training/deploy, serta kunci permanen `test_evaluated_once`.
 - **UI & Uji Prediksi**: stepper Operasi 1 → Gate → Operasi 2, kartu persetujuan + diff preview, streaming log SSE non-blocking, tabel perbandingan model (baseline + ≥ 3 algoritma, Validation vs Test), galeri grafik PNG + unduh laporan/`model.joblib`, dan form uji prediksi ke `POST /api/agent/models/[id]/predict`.
-- **Endpoint Data Agent**: `/api/agent/datasets/upload`, `/api/agent/runs`, `/api/agent/runs/[id]{,/stream,/stop,/resume,/approve,/files}`, dan `/api/agent/models/[id]{,/predict,/download}`.
+- **Endpoint Data Agent**: `/api/agent/datasets/upload`, `/api/agent/runs`, `/api/agent/runs/[id]{,/stream,/stop,/resume,/approve,/files,/plan,/plan/approve,/qa,/export/report,/export/notebook}`, `/api/agent/experiments{,/[id]/rerun}`, `/api/agent/comparisons{,/[id]}`, dan `/api/agent/models/[id]{,/predict,/download}`.
 - **Token Internal Opsional**: isi `SANDBOX_EXECUTOR_TOKEN` di `.env` untuk mengamankan komunikasi internal `app` → `sandbox-executor`.
+
+## Track C: 12 Fitur Lanjutan Data Agent (Fase A, B, C)
+
+Seluruh 12 fitur lanjutan selesai dan terintegrasi pada **20 tabel PostgreSQL** (migrasi aditif `0002`–`0004`) dengan library sandbox tambahan (`shap-0.54.1`, `reportlab-4.5.1`, `python-docx-1.2.0`, `nbformat-5.11.1`):
+
+- **Fase A — Kecerdasan Agent**:
+  1. **Rencana Dulu** (`AgentPlanEditorCard`, `PATCH /plan`, `POST /plan/approve`): checklist Operasi 1 → Gate Check → Operasi 2 terkunci, langkah opsional `1.6`/`2.5` toggleable, catatan per langkah & `randomSeed` diinjeksi ke prompt.
+  2. **Self-Correction Terstruktur (maks 3×)**: mendeteksi error Python dan anomali hasil (`clean_dataset.csv` kosong, `NaN`/`Infinity`), log ke `state/self_correction_log.json`, SSE `self_correction`, input `userGuidance` saat resume.
+  3. **Audit Data Leakage & Overfitting** (pasca `2.4`, tanpa sentuh `test.csv`): overlap `train ∩ val`, korelasi ekstrem `|ρ| ≥ 0.98`, pemindaian statis `.fit()`, gap `train` vs `val` tiap kandidat (`models/best/leakage_audit.json`, `reports/audit_leakage_overfitting.md`).
+  4. **Penjelasan Model (Feature Importance & SHAP)** (pasca `2.6`, tanpa sentuh `test.csv`): `shap.TreeExplainer`/`LinearExplainer` (fallback jujur `permutation_importance`), `explainability.json`, `shap_summary.png` & `feature_importance.png`.
+- **Fase B — Data dan Hasil**:
+  5. **Data Health Score (0–100)** (`AgentDataHealthCard`, pasca `1.4`): rumus eksplisit `30×(1−missing) + 25×(1−duplikat) + 20×(1−tipe_bermasalah) + 25×(1−outlier_IQR)` sebelum vs sesudah cleaning.
+  7. **Leaderboard Model** (`AgentModelComparison`): sortir `Skor Validation`, `Waktu Latih`, `Gap Overfitting`, badge `Terpilih`/`Baseline`, grafik batang perbandingan & waktu latih (peringkat murni dari validation set).
+  9. **Tanya Data Bahasa Biasa** (`AgentDataQaPanel`, tab `Tanya Data`, `/api/agent/runs/[id]/qa`): LLM→Python di sandbox terisolasi, blokir `test.csv`/tulis `data/raw`/modul jaringan, tabel `__TABLE__`, grafik `qa_*.png` + lightbox, kode collapsible + salin.
+  11. **Riwayat Eksperimen** (`/agent/experiments`, `harness_experiments`): pencatatan otomatis SHA-256 dataset, seed, parameter, waktu latih, metrik validation & test (hanya model terpilih), filter, bandingkan 2–4, dan `Jalankan Ulang`.
+- **Fase C — Tampilan dan Ekspor**:
+  6. **Timeline Agent Live** (`AgentTimeline`, tab `Timeline`): status, timer berjalan langsung, durasi eksak, jumlah tool call, dan detail expandable (`stdout`/`stderr`/self-correction).
+  8. **Laporan Otomatis PDF & Word** (`POST /api/agent/runs/[id]/export/report`): `reportlab` & `python-docx` membaca seluruh output & grafik PNG nyata di workspace.
+  10. **Export `.ipynb` Reprodusibel** (`GET /api/agent/runs/[id]/export/notebook`): `nbformat` v4 + `nbformat.validate(nb)` disusun berurutan dari `scripts/`.
+  12. **Perbandingan 2 LLM** (tab `Bandingkan LLM` di `/agent`, `/agent/compare/[id]`): 1 dataset (SHA-256 identik), 1 rencana & seed, disalin ke **dua workspace terpisah** (`project_a_id !== project_b_id`) dengan perbandingan status, durasi, token, self-correction, dan skor model.
+
+> Hasil verifikasi akhir Track C (Fase C): `eslint .` `0` error/warning, `tsc --noEmit` `0` error, **`vitest run` 24/24 file (90/90 test)**, **`playwright test` 13/13 skenario lulus**, ekspor nyata PDF (`%PDF-`, `3.098 B`), DOCX (`504b0304`, `37.611 B`), dan `.ipynb` (`nbformat 4`, `7 sel`, replay berurutan `3/3` sel kode sukses di sandbox).
 
 ---
 
@@ -605,7 +627,10 @@ Seluruh fase tercatat rapi di [docs/plan/PROGRESS.md](docs/plan/PROGRESS.md):
 | **10** | Sandbox Docker Opsi A (`python-sandbox` + `sandbox-executor`), `run_python`, `deploy_model`, API `/api/agent/models/[id]{,/predict,/download}` | `6c7a6b9` |
 | **11** | Orkestrator `orchestrator.ts` (Op 1 → Gate → Op 2, retry 3×, approval persisten, `test_evaluated_once`, Stop/Resume), 7 API `/api/agent/runs/*` | `d9b3fea` |
 | **12** | UI `/agent` & `/agent/[runId]`, perbaikan abort SSE & race Stop/Resume & `listWorkspaceFiles` root, Playwright E2E `agent-harness.spec.ts` | `ebdb200` |
-| **13** | Uji end-to-end penuh 1 klasifikasi + 1 regresi nyata, audit keamanan & regresi penuh, pembaruan docs, `README.md`, & `LAPORAN_TUGAS.md` | commit terbaru di `main` |
+| **13** | Uji end-to-end penuh 1 klasifikasi + 1 regresi nyata, audit keamanan & regresi penuh, pembaruan docs, `README.md`, & `LAPORAN_TUGAS.md` | `c7f0fde` |
+| **A** | Track C Fase A: Rencana Dulu, Self-Correction 3×, Audit Leakage & Overfitting, SHAP/Feature Importance (`0002`, `shap-0.54.1`) | `08d048f` |
+| **B** | Track C Fase B: Data Health Score 0–100, Leaderboard sortir, Tanya Data sandbox (`test.csv` diblokir), Riwayat Eksperimen (`0003`) | `3345a1a` |
+| **C** | Track C Fase C: Timeline Agent live, Laporan otomatis PDF/Word, Export `.ipynb`, Perbandingan 2 LLM workspace terpisah (`0004`, 20 tabel) | commit terbaru di `main` |
 
 ---
 

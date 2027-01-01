@@ -191,3 +191,13 @@ Maksimal 5 langkah, timeout 20 detik/tool, pemotongan hasil `1200` token; 4 tool
 2. Jalankan `docker compose --profile full up --build -d`.
 3. (Opsional) `npm run db:demo` untuk mengisi data contoh chat tanpa API key.
 4. Buka `http://127.0.0.1:3000`: gunakan **Chat** (`/`) atau **Data Agent** (`/agent`). Tambahkan provider LLM di **Settings**.
+
+---
+
+## 11. Track C — 12 Fitur Lanjutan Data Agent (Fase A–C)
+
+| Fase | Fitur | Bukti Verifikasi Nyata |
+|---|---|---|
+| **A** (`08d048f`) | #1 Rencana Dulu (checklist terkunci Op 1 → Gate → Op 2, opsional `1.6`/`2.5`, `randomSeed`), #2 Self-Correction maks `3×` (error & anomali), #3 Audit Leakage & Overfitting (tanpa sentuh `test.csv`), #4 Penjelasan Model (`shap-0.54.1` + fallback `permutation_importance`) | Migrasi `0002` (5 kolom `harness_runs`); `eslint` 0/0, `tsc` 0, unit `22/22` (`78/78`), E2E `11/11`; uji penuh Breast Cancer (seed `2027`, self-correction `1/3` pulih, leakage `low` overlap `0`, `shap_linear` aktif, `LogisticRegression` val `f1_macro=0.9874`, test `f1_macro=1.0000`, `predict` `200`). |
+| **B** (`3345a1a`) | #5 Data Health Score `0–100` (rumus `30/25/20/25`), #7 Leaderboard sortir & grafik waktu latih, #9 Tanya Data bahasa biasa di sandbox (`test.csv` diblokir), #11 Riwayat Eksperimen (`/agent/experiments`, compare 2–4 & `Jalankan Ulang`) | Migrasi `0003` (19 tabel); `eslint` 0/0, `tsc` 0, unit `23/23` (`86/86`), E2E `12/12`; dataset kotor `96.97 → 100.00` (`Δ +3.03`), `selectedWithTest=1`, `nonSelectedWithTest=0`, waktu latih nyata (`Dummy 28 ms`, `LogReg 5 ms`, `RF 74 ms`), `expOverflow390=false`. |
+| **C** (terbaru) | #6 Timeline Agent live (durasi, timer, expandable detail), #8 Laporan otomatis PDF (`reportlab-4.5.1`) & Word (`python-docx-1.2.0`), #10 Export `.ipynb` (`nbformat-5.11.1`), #12 Perbandingan 2 LLM workspace terpisah (`projectAId !== projectBId`) | Migrasi `0004` (20 tabel); `eslint` 0/0, `tsc` 0, unit **`24/24` (`90/90`)**, E2E **`13/13`**; ekspor nyata PDF **`3.098 B`** (`%PDF-`, `nosniff`), DOCX **`37.611 B`** (`504b0304`), `.ipynb` **`7.930 B`** (`nbformat 4`, `7 sel`, replay berurutan `3/3` sel kode lulus di sandbox `--network none`), perbandingan 2 LLM `SHA 75a1d74a59df` (`800/400` vs `1100/550` token, `cmpOverflow390=false`). |

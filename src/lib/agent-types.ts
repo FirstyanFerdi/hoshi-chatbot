@@ -186,6 +186,51 @@ export interface HarnessQaMessageDTO {
   createdAt: string;
 }
 
+export interface ComparisonSideSummaryDTO {
+  runId: string | null;
+  projectId: string;
+  model: string;
+  providerId: string | null;
+  status: string;
+  stepsUsed: number;
+  maxSteps: number;
+  durationMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  selfCorrectionCount: number;
+  selectedAlgorithm: string | null;
+  primaryMetricName: string | null;
+  validationScore: number | string | null;
+  testScore: number | string | null;
+  testEvaluatedOnce: boolean;
+}
+
+export interface HarnessComparisonDTO {
+  id: string;
+  projectId: string | null;
+  label: string;
+  datasetFilename: string;
+  datasetSha256: string;
+  goal: string;
+  randomSeed: number;
+  maxSteps: number;
+  projectAId: string;
+  projectBId: string;
+  runAId: string | null;
+  runBId: string | null;
+  modelA: string;
+  modelB: string;
+  status: string;
+  summary: {
+    a: ComparisonSideSummaryDTO;
+    b: ComparisonSideSummaryDTO;
+    sameDatasetSha: boolean;
+    separateWorkspaces: boolean;
+  } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AgentRunSummaryDTO {
   id: string;
   projectId: string;
@@ -203,6 +248,7 @@ export interface AgentRunSummaryDTO {
   leakageAuditJson: LeakageAuditDTO | null;
   explainabilityJson: ExplainabilityDTO | null;
   dataHealthJson: DataHealthDTO | null;
+  comparisonId?: string | null;
   testEvaluatedOnce: boolean;
   error: string | null;
   startedAt: string | null;

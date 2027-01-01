@@ -73,8 +73,40 @@ export const rerunExperimentSchema = z
   })
   .optional();
 
+export const exportReportSchema = z.object({
+  format: z.enum(["pdf", "docx"]),
+});
+
+export const createComparisonSchema = z.object({
+  sourceProjectId: z.uuid({ error: "Pilih project sumber dataset yang valid." }),
+  datasetFilename: z
+    .string({ error: "Pilih file dataset." })
+    .trim()
+    .min(1, { error: "Nama file dataset wajib dipilih." })
+    .max(200),
+  label: z
+    .string({ error: "Label perbandingan wajib diisi." })
+    .trim()
+    .min(3, { error: "Label minimal 3 karakter." })
+    .max(120),
+  goal: z
+    .string({ error: "Tujuan analisis wajib diisi." })
+    .trim()
+    .min(10, { error: "Tujuan minimal 10 karakter." })
+    .max(4000),
+  randomSeed: z.number().int().min(0).max(999_999).default(42),
+  maxSteps: z.number().int().min(5).max(100).default(40),
+  providerAId: z.uuid({ error: "Pilih provider A yang valid." }),
+  modelA: z.string().trim().min(1, { error: "Model A wajib diisi." }).max(160),
+  providerBId: z.uuid({ error: "Pilih provider B yang valid." }),
+  modelB: z.string().trim().min(1, { error: "Model B wajib diisi." }).max(160),
+  skipOptionalSteps: z.array(z.enum(["1.6", "2.5"])).default([]),
+});
+
 export type CreateAgentRunInput = z.infer<typeof createAgentRunSchema>;
 export type ApproveAgentActionInput = z.infer<typeof approveAgentActionSchema>;
 export type UpdateAgentPlanInput = z.infer<typeof updateAgentPlanSchema>;
 export type CreateQaMessageInput = z.infer<typeof createQaMessageSchema>;
 export type RerunExperimentInput = z.infer<typeof rerunExperimentSchema>;
+export type ExportReportInput = z.infer<typeof exportReportSchema>;
+export type CreateComparisonInput = z.infer<typeof createComparisonSchema>;

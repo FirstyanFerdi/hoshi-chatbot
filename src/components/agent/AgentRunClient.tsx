@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   ChevronRight,
+  Clock,
   Code2,
   Download,
   Image as ImageIcon,
@@ -42,6 +43,7 @@ import { AgentModelComparison } from "./AgentModelComparison";
 import { AgentPlanEditorCard } from "./AgentPlanEditorCard";
 import { AgentPredictForm } from "./AgentPredictForm";
 import { AgentStepper } from "./AgentStepper";
+import { AgentTimeline } from "./AgentTimeline";
 
 interface AgentRunClientProps {
   initialDetail: AgentRunDetailDTO;
@@ -50,7 +52,7 @@ interface AgentRunClientProps {
   usage: UsageSummary;
 }
 
-type ActiveTab = "log" | "steps" | "models" | "qa" | "artifacts";
+type ActiveTab = "log" | "timeline" | "steps" | "models" | "qa" | "artifacts";
 
 function EventCard({ event, runId }: { event: AgentEventDTO; runId: string }) {
   const p = event.payload ?? {};
@@ -668,6 +670,14 @@ export function AgentRunClient({
         >
           Buka Riwayat Eksperimen
         </Link>
+        {run.comparisonId ? (
+          <Link
+            href={`/agent/compare/${run.comparisonId}`}
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-[8px] border border-accent/40 bg-accent/10 px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-accent/20"
+          >
+            Lihat Perbandingan LLM
+          </Link>
+        ) : null}
       </section>
 
       {activeModel ? (
@@ -854,6 +864,7 @@ export function AgentRunClient({
           {(
             [
               { id: "log", label: `Log Live (${events.length})`, icon: Code2 },
+              { id: "timeline", label: "Timeline", icon: Clock },
               { id: "steps", label: "Langkah (16)", icon: Layers },
               {
                 id: "models",
@@ -937,6 +948,14 @@ export function AgentRunClient({
               </div>
             )}
           </section>
+        ) : null}
+
+        {activeTab === "timeline" ? (
+          <AgentTimeline
+            steps={detail.steps}
+            events={events}
+            gateState={gateState}
+          />
         ) : null}
 
         {activeTab === "steps" ? (

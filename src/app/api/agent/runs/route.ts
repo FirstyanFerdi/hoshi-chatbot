@@ -38,6 +38,7 @@ export async function GET(request: NextRequest) {
         leakageAuditJson: run.leakageAuditJson ?? null,
         explainabilityJson: run.explainabilityJson ?? null,
         dataHealthJson: run.dataHealthJson ?? null,
+        comparisonId: run.comparisonId ?? null,
         testEvaluatedOnce: run.testEvaluatedOnce,
         error: run.error,
         startedAt: run.startedAt?.toISOString() ?? null,

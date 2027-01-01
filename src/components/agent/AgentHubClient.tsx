@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Database,
   FlaskConical,
+  GitCompare,
   Loader2,
   Play,
   RefreshCw,
@@ -20,23 +21,28 @@ import {
   formatDateTimeID,
   RUN_STATUS_META,
   type AgentRunSummaryDTO,
+  type HarnessComparisonDTO,
   type RawDatasetSourceDTO,
 } from "@/lib/agent-types";
 import type { ProjectSummary } from "@/server/services/projects";
 import type { ProviderPublic } from "@/server/services/providers";
+import { AgentCompareForm } from "./AgentCompareForm";
 
 interface AgentHubClientProps {
   initialRuns: AgentRunSummaryDTO[];
+  initialComparisons?: HarnessComparisonDTO[];
   projects: ProjectSummary[];
   providers: ProviderPublic[];
 }
 
 export function AgentHubClient({
   initialRuns,
+  initialComparisons = [],
   projects,
   providers,
 }: AgentHubClientProps) {
   const router = useRouter();
+  const [hubTab, setHubTab] = useState<"run" | "compare">("run");
   const [runs, setRuns] = useState<AgentRunSummaryDTO[]>(initialRuns);
   const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
   const [providerId, setProviderId] = useState(() => {
@@ -329,6 +335,46 @@ export function AgentHubClient({
         </div>
       </section>
 
+      <div
+        role="tablist"
+        aria-label="Mode halaman Data Agent"
+        className="flex flex-wrap gap-1.5 rounded-[12px] border border-border-subtle bg-card p-1.5"
+      >
+        <button
+          role="tab"
+          type="button"
+          aria-selected={hubTab === "run"}
+          onClick={() => setHubTab("run")}
+          className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-[12px] font-medium transition-colors ${
+            hubTab === "run" ? "bg-ink text-card" : "text-muted hover:bg-surface hover:text-ink"
+          }`}
+        >
+          <Play className="h-3.5 w-3.5" aria-hidden="true" />
+          Run Baru
+        </button>
+        <button
+          role="tab"
+          type="button"
+          aria-selected={hubTab === "compare"}
+          onClick={() => setHubTab("compare")}
+          className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-[12px] font-medium transition-colors ${
+            hubTab === "compare"
+              ? "bg-ink text-card"
+              : "text-muted hover:bg-surface hover:text-ink"
+          }`}
+        >
+          <GitCompare className="h-3.5 w-3.5" aria-hidden="true" />
+          Bandingkan LLM
+        </button>
+      </div>
+
+      {hubTab === "compare" ? (
+        <AgentCompareForm
+          projects={projects}
+          providers={providers}
+          initialComparisons={initialComparisons}
+        />
+      ) : (
       <section
         aria-labelledby="form-run-title"
         className="rounded-[14px] border border-border-subtle bg-card p-5"
@@ -649,6 +695,7 @@ export function AgentHubClient({
           </div>
         </form>
       </section>
+      )}
 
       <section
         aria-labelledby="riwayat-run-title"

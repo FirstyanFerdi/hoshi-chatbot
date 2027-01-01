@@ -1,13 +1,18 @@
 import { AgentHubClient } from "@/components/agent/AgentHubClient";
 import { AppShell } from "@/components/layout/AppShell";
 import type { AgentRunSummaryDTO } from "@/lib/agent-types";
+import { listComparisons } from "@/server/harness/fase-c";
 import { listAgentRuns } from "@/server/harness/orchestrator";
 import { loadShellData } from "@/server/services/shell";
 
 export const dynamic = "force-dynamic";
 
 export default async function AgentPage() {
-  const [shell, rawRuns] = await Promise.all([loadShellData(), listAgentRuns()]);
+  const [shell, rawRuns, comparisons] = await Promise.all([
+    loadShellData(),
+    listAgentRuns(),
+    listComparisons(),
+  ]);
 
   const runs: AgentRunSummaryDTO[] = rawRuns.map((run) => ({
     id: run.id,
@@ -26,6 +31,7 @@ export default async function AgentPage() {
     leakageAuditJson: (run.leakageAuditJson as AgentRunSummaryDTO["leakageAuditJson"]) ?? null,
     explainabilityJson: (run.explainabilityJson as AgentRunSummaryDTO["explainabilityJson"]) ?? null,
     dataHealthJson: (run.dataHealthJson as AgentRunSummaryDTO["dataHealthJson"]) ?? null,
+    comparisonId: run.comparisonId ?? null,
     testEvaluatedOnce: run.testEvaluatedOnce,
     error: run.error,
     startedAt: run.startedAt?.toISOString() ?? null,
@@ -83,6 +89,7 @@ export default async function AgentPage() {
     >
       <AgentHubClient
         initialRuns={runs}
+        initialComparisons={comparisons}
         projects={shell.projects}
         providers={shell.providers}
       />

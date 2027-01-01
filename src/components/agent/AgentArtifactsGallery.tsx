@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import {
+  AlertCircle,
   Download,
   Eye,
+  FileCode2,
   FileText,
   Image as ImageIcon,
   Loader2,
@@ -34,6 +36,66 @@ export function AgentArtifactsGallery({
   } | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [lightboxPath, setLightboxPath] = useState<string | null>(null);
+  const [exportBusy, setExportBusy] = useState<"pdf" | "docx" | "ipynb" | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  async function handleExportReport(format: "pdf" | "docx") {
+    setExportBusy(format);
+    setExportError(null);
+    try {
+      const res = await fetch(`/api/agent/runs/${encodeURIComponent(runId)}/export/report`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ format }),
+      });
+      if (!res.ok) {
+        const json = (await res.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        setExportError(json?.error?.message ?? `Gagal membuat laporan ${format.toUpperCase()}.`);
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `hoshi-laporan-${runId.slice(0, 8)}.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setExportError(`Gagal terhubung ke server saat ekspor ${format.toUpperCase()}.`);
+    } finally {
+      setExportBusy(null);
+    }
+  }
+
+  async function handleExportNotebook() {
+    setExportBusy("ipynb");
+    setExportError(null);
+    try {
+      const res = await fetch(`/api/agent/runs/${encodeURIComponent(runId)}/export/notebook`, {
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        const json = (await res.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        setExportError(json?.error?.message ?? "Gagal membuat notebook .ipynb.");
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `hoshi-pipeline-${runId.slice(0, 8)}.ipynb`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setExportError("Gagal terhubung ke server saat ekspor .ipynb.");
+    } finally {
+      setExportBusy(null);
+    }
+  }
 
   const onlyFiles = files.filter((f) => f.kind === "file");
   const charts = onlyFiles.filter((f) =>
@@ -73,12 +135,64 @@ export function AgentArtifactsGallery({
       <section className="rounded-[14px] border border-border-subtle bg-card p-5">
         <h2 className="flex items-center gap-2 text-[16px] font-semibold text-ink">
           <Download className="h-4 w-4 text-accent" aria-hidden="true" />
-          Unduh Laporan &amp; Model
+          Unduh Laporan, Notebook &amp; Model
         </h2>
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={exportBusy !== null}
+            onClick={() => void handleExportReport("pdf")}
+            className="inline-flex items-center gap-1.5 rounded-[8px] border border-border bg-surface px-3 py-1.5 text-[12px] font-semibold text-ink hover:bg-card disabled:opacity-50"
+          >
+            {exportBusy === "pdf" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden="true" />
+            ) : (
+              <FileText className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+            )}
+            Unduh PDF
+          </button>
+          <button
+            type="button"
+            disabled={exportBusy !== null}
+            onClick={() => void handleExportReport("docx")}
+            className="inline-flex items-center gap-1.5 rounded-[8px] border border-border bg-surface px-3 py-1.5 text-[12px] font-semibold text-ink hover:bg-card disabled:opacity-50"
+          >
+            {exportBusy === "docx" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden="true" />
+            ) : (
+              <FileText className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+            )}
+            Unduh Word (.docx)
+          </button>
+          <button
+            type="button"
+            disabled={exportBusy !== null}
+            onClick={() => void handleExportNotebook()}
+            className="inline-flex items-center gap-1.5 rounded-[8px] border border-border bg-surface px-3 py-1.5 text-[12px] font-semibold text-ink hover:bg-card disabled:opacity-50"
+          >
+            {exportBusy === "ipynb" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden="true" />
+            ) : (
+              <FileCode2 className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+            )}
+            Unduh .ipynb
+          </button>
+        </div>
+
+        {exportError ? (
+          <p
+            role="alert"
+            className="mt-2 flex items-center gap-1.5 rounded-[8px] border border-danger/30 bg-danger/10 px-3 py-2 text-[12px] text-danger"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {exportError}
+          </p>
+        ) : null}
 
         {quickDownloads.length === 0 && !activeModel ? (
           <p className="mt-3 text-[13px] text-muted">
-            Belum ada laporan akhir atau artifact model yang selesai dibuat.
+            Belum ada laporan Markdown akhir atau artifact model yang selesai dibuat.
           </p>
         ) : (
           <div className="mt-3 flex flex-wrap gap-2">

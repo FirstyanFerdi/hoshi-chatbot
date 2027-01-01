@@ -413,7 +413,7 @@ export function AgentExperimentsClient({
                           <button
                             type="button"
                             onClick={() => openRerun(exp)}
-                            className="inline-flex items-center gap-1 rounded-[6px] border border-border bg-surface px-2 py-1 text-[11px] font-medium text-ink hover:bg-card"
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-[6px] border border-border bg-surface px-2 py-1 text-[11px] font-medium text-ink hover:bg-card"
                           >
                             <RotateCcw className="h-3 w-3" aria-hidden="true" />
                             Jalankan Ulang

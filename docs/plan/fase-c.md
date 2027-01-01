@@ -38,4 +38,7 @@ Dipasang saat build image `hoshi-python-sandbox:latest`:
 - Cara mencoba: buka `/agent/[runId]` → tab **Timeline** → tab **Grafik & Laporan** (unduh PDF/Word/`.ipynb`) → `/agent` tab **Bandingkan LLM** → buka `/agent/compare/[id]`.
 
 ## Status
-- [ ] Disetujui pengguna untuk eksekusi
+- [x] Disetujui pengguna untuk eksekusi (`lanjut ke Fase C`)
+- [x] Implementasi selesai (migrasi `0004_fase_c_display_export.sql`, `reportlab-4.5.1`/`python-docx-1.2.0`/`nbformat-5.11.1` di `hoshi-python-sandbox`, `src/server/harness/fase-c.ts`, API ekspor PDF/DOCX/`.ipynb` & perbandingan 2 LLM, UI `AgentTimeline`, tombol ekspor di `AgentArtifactsGallery`, `AgentCompareForm`, `/agent/compare/[id]`, polish `whitespace-nowrap` di `AgentExperimentsClient`)
+- [x] Verifikasi lulus (`eslint` 0/0, `tsc` 0, `vitest` 24/24 file / 90/90 test, E2E Playwright 13/13, uji nyata PDF `%PDF-` 3.098 B, DOCX `504b0304` 37.611 B, `.ipynb` `nbformat 4` 7 sel + replay berurutan 3/3 sel kode di sandbox, perbandingan 2 LLM workspace terpisah `SHA 75a1d74a59df` & `cmpOverflow390=false`)
+- [ ] Menunggu konfirmasi akhir pengguna untuk Track C
