@@ -12,6 +12,7 @@ import {
   projectSkills,
   skills,
 } from "@/server/db/schema";
+import { removeWorkspace } from "@/server/harness/workspace";
 import { removeUploadedFile } from "@/server/rag/storage";
 import type { ConversationSummary } from "./conversations";
 
@@ -314,6 +315,9 @@ export async function deleteProject(id: string): Promise<boolean> {
 
   if (deleted.length === 0) return false;
 
-  await Promise.allSettled(projectDocs.map((doc) => removeUploadedFile(doc.path)));
+  await Promise.allSettled([
+    ...projectDocs.map((doc) => removeUploadedFile(doc.path)),
+    removeWorkspace(id),
+  ]);
   return true;
 }

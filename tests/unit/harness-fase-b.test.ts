@@ -73,6 +73,11 @@ describe("Fase B — Tanya Data Guard & Parser", () => {
     expect(isSafeQaPythonCode("df.to_csv('data/raw/hack.csv')").safe).toBe(false);
     expect(isSafeQaPythonCode("import subprocess\nsubprocess.run(['ls'])").safe).toBe(false);
     expect(isSafeQaPythonCode("import urllib.request").safe).toBe(false);
+    expect(isSafeQaPythonCode("import os; os.system('id')").safe).toBe(false);
+    expect(isSafeQaPythonCode("__import__('os').popen('ls')").safe).toBe(false);
+    expect(isSafeQaPythonCode("eval('1+1')").safe).toBe(false);
+    expect(isSafeQaPythonCode("exec('pass')").safe).toBe(false);
+    expect(isSafeQaPythonCode("import os; os.remove('data/processed/clean_dataset.csv')").safe).toBe(false);
     expect(isSafeQaPythonCode("   ").safe).toBe(false);
   });
 

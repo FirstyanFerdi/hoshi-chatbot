@@ -7,6 +7,7 @@ import {
   readFile,
   realpath,
   rename,
+  rm,
   stat,
   writeFile,
 } from "node:fs/promises";
@@ -640,4 +641,19 @@ export async function listRawDatasetSources(
   } catch {
     return [];
   }
+}
+
+export async function removeWorkspace(
+  projectId: string,
+  baseRoot: string = WORKSPACES_ROOT,
+): Promise<void> {
+  let ws: string;
+  try {
+    ws = getWorkspaceDir(projectId, baseRoot);
+  } catch {
+    return;
+  }
+  const root = path.resolve(baseRoot);
+  if (!ws.startsWith(`${root}${path.sep}`)) return;
+  await rm(ws, { recursive: true, force: true }).catch(() => undefined);
 }

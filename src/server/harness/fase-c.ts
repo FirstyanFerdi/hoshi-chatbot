@@ -21,7 +21,7 @@ import { applyPlanEdits, buildDefaultPlan } from "./intelligence";
 import { loadHarnessDocuments } from "./loader";
 import { executePythonInSandbox } from "./python-runner";
 import { createAgentRun, startRunInBackground } from "./orchestrator";
-import { ensureWorkspace, WORKSPACES_ROOT } from "./workspace";
+import { ensureWorkspace, removeWorkspace, WORKSPACES_ROOT } from "./workspace";
 
 export const NOTEBOOK_SCRIPT_ORDER = [
   { rel: "scripts/01_inspect.py", title: "1. Inspeksi Awal Dataset" },
@@ -946,6 +946,7 @@ export async function deleteComparison(id: string): Promise<boolean> {
   await db.delete(harnessComparisons).where(eq(harnessComparisons.id, id));
   if (projectIdsToDelete.length > 0) {
     await db.delete(projects).where(inArray(projects.id, projectIdsToDelete));
+    await Promise.allSettled(projectIdsToDelete.map((pid) => removeWorkspace(pid)));
   }
   return true;
 }

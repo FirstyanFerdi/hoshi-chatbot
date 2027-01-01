@@ -514,10 +514,15 @@ export function isSafeQaPythonCode(code: string): {
       reason: "Menulis ke folder data/raw/ dilarang karena data asli bersifat read-only.",
     };
   }
-  if (/\b(subprocess|socket|urllib|requests|http\.client|shutil\.rmtree)\b/i.test(code)) {
+  if (
+    /\b(subprocess|socket|urllib|requests|http\.client|ctypes|__import__|eval|exec)\s*\(|\b(subprocess|socket|urllib|requests|http\.client|ctypes|shutil\.rmtree|os\.system|os\.popen|os\.remove|os\.unlink)\b|\.unlink\s*\(/i.test(
+      code,
+    )
+  ) {
     return {
       safe: false,
-      reason: "Modul jaringan atau proses eksternal tidak diizinkan pada Tanya Data.",
+      reason:
+        "Modul jaringan, eksekusi dinamis, atau operasi hapus/proses eksternal tidak diizinkan pada Tanya Data.",
     };
   }
   return { safe: true };

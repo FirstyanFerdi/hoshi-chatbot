@@ -286,9 +286,11 @@ hoshi-chatbot/
 │   │   ├── settings/page.tsx        # /settings — Provider LLM & Skills (#skills)
 │   │   ├── profile/page.tsx         # /profile — Profil, system prompt, & batas kuota
 │   │   ├── analytics/page.tsx       # /analytics — Grafik 14 hari, per model, aktivitas tool
+│   │   ├── agent/                   # /agent, /agent/[runId], /agent/experiments, /agent/compare/[id]
 │   │   ├── error.tsx / not-found.tsx
-│   │   └── api/                     # 23 Route Handler REST & SSE (lihat tabel API)
+│   │   └── api/                     # 43 Route Handler REST & SSE (lihat tabel API)
 │   ├── components/
+│   │   ├── agent/                   # Komponen Data Agent (Plan, Timeline, Data Health, Leaderboard, QA, Compare)
 │   │   ├── chat/                    # ChatWorkspace, MessageBubble, MarkdownRenderer, MermaidBlock, ShareMenu, PrintToolbar
 │   │   ├── documents/               # DocumentPanel (upload & daftar dokumen RAG)
 │   │   ├── layout/                  # AppShell, HoshiLogo, HealthBadge
@@ -299,16 +301,16 @@ hoshi-chatbot/
 │   ├── lib/                         # env, crypto, url-guard, origin, sse, api-response, export-markdown, validators/
 │   └── server/
 │       ├── agent/                   # calculator, types, tools, registry, loop
-│       ├── db/                      # schema (17 tabel: 12 Track A + 5 Track B), client, migrate, seed
-│       ├── harness/                 # loader, gate, workspace, tools, python-runner, deploy, orchestrator
+│       ├── db/                      # schema (20 tabel: 12 Track A + 5 Track B + 3 Track C), client, migrate, seed
+│       ├── harness/                 # loader, gate, workspace, tools, python-runner, deploy, orchestrator, intelligence, fase-b, fase-c
 │       ├── llm/                     # types, presets (10 preset), errors, registry, adapters/
 │       ├── rag/                     # storage, extract, chunking, embeddings, retrieval
 │       └── services/                # analytics, attachments, context, conversations, documents, modes, projects, providers, settings, shell, skills, usage
 ├── tests/
 │   ├── fixtures/                    # materi-sistem-cerdas.md (6 halaman Bahasa Indonesia)
 │   ├── rag-eval.json                # 18 pasangan kueri–halaman untuk evaluasi RAG
-│   ├── unit/                        # 21 file / 72 unit & route test (Vitest)
-│   └── e2e/                         # 7 file E2E test / 10 skenario (Playwright)
+│   ├── unit/                        # 24 file / 90 unit & route test (Vitest)
+│   └── e2e/                         # 11 file E2E test / 13 skenario (Playwright)
 ├── Dockerfile                       # Multi-stage node:22-slim (deps -> builder -> runner)
 ├── docker-compose.yml               # Services: db, migrate, python-sandbox, sandbox-executor, app
 ├── next.config.ts                   # standalone, tracing onnxruntime, security headers
@@ -320,7 +322,7 @@ hoshi-chatbot/
 
 ## Skema Basis Data & Seed Bawaan
 
-Skema lengkap didefinisikan di [src/server/db/schema.ts](src/server/db/schema.ts) (17 tabel total — 12 tabel Track A di bawah + 5 tabel aditif Track B: `harness_runs`, `harness_steps`, `harness_events`, `harness_approvals`, `deployed_models` sesuai [docs/DATABASE.md](docs/DATABASE.md)):
+Skema lengkap didefinisikan di [src/server/db/schema.ts](src/server/db/schema.ts) (**20 tabel total** — 12 tabel Track A di bawah + 5 tabel aditif Track B: `harness_runs`, `harness_steps`, `harness_events`, `harness_approvals`, `deployed_models` + 3 tabel aditif Track C: `harness_experiments`, `harness_qa_messages`, `harness_comparisons`):
 
 | Tabel | Peran Utama | Indeks Penting |
 |---|---|---|
@@ -361,6 +363,10 @@ Skema lengkap didefinisikan di [src/server/db/schema.ts](src/server/db/schema.ts
 | `/settings` | Manajemen provider LLM & manajemen Skills (`#skills`) |
 | `/profile` | Nama tampilan, system prompt default, temperature, batas output, & batas kuota token |
 | `/analytics` | Grafik tren token 14 hari, tabel token/latensi per model, dan statistik tool |
+| `/agent` | Hub Data Agent Harness (tab `Run Baru` & `Bandingkan LLM`) |
+| `/agent/[runId]` | Monitor run (Log Live, Timeline, Langkah, Model & Prediksi, Tanya Data, Grafik & Laporan) |
+| `/agent/experiments` | Riwayat eksperimen (filter, bandingkan 2–4, `Jalankan Ulang`) |
+| `/agent/compare/[id]` | Perbandingan berdampingan 2 LLM pada dataset & rencana identik (workspace terpisah) |
 
 ### Endpoint API (`src/app/api/`)
 

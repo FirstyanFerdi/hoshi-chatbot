@@ -903,6 +903,17 @@ export async function executeRunLoop(
         updatedAt: new Date(),
       })
       .where(eq(harnessRuns.id, runId));
+    if (status === "paused" || status === "stopped") {
+      await db
+        .update(harnessSteps)
+        .set({ status: "pending", updatedAt: new Date() })
+        .where(
+          and(
+            eq(harnessSteps.runId, runId),
+            eq(harnessSteps.status, "running"),
+          ),
+        );
+    }
     await syncStateFile(runId, baseRoot);
   };
 
