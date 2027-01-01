@@ -46,7 +46,7 @@ Operasi 2 **hanya dijalankan setelah seluruh output Operasi 1 lolos Gate Check d
 - **Prompt**:
   Minta persetujuan pengguna sebelum menjalankan training.
   Tulis dan jalankan `scripts/07_train.py` untuk melatih baseline (`Dummy*`) dan minimal 3 algoritma sesuai `problem_type` (mis. LogisticRegression/RandomForest/GradientBoosting/ExtraTrees atau Ridge/RandomForestRegressor/GradientBoostingRegressor/HistGradientBoostingRegressor).
-  Simpan tiap pipeline terlatih ke `models/candidates/<nama>.joblib` dan ringkasan metrik validation ke `models/candidates/training_summary.json`.
+  Simpan tiap pipeline terlatih ke `models/candidates/<nama>.joblib` dan ringkasan metrik validation ke `models/candidates/training_summary.json` (sertakan `train_duration_ms`, `random_seed`, `params`, dan `train_metrics` bila tersedia untuk leaderboard dan riwayat eksperimen).
 
 ## Langkah 5: evaluasi_validation — Evaluasi & Perbandingan pada Validation Set
 - **Tujuan**: Membandingkan seluruh kandidat model secara adil hanya menggunakan validation set beserta grafik perbandingan.

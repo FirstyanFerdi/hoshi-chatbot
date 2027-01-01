@@ -22,6 +22,13 @@
       "when": 1798764625585,
       "tag": "0002_fase_a_intelligence",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798766389815,
+      "tag": "0003_fase_b_data_results",
+      "breakpoints": true
     }
   ]
 }

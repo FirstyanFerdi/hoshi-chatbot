@@ -25,6 +25,7 @@ export default async function AgentPage() {
     planJson: (run.planJson as AgentRunSummaryDTO["planJson"]) ?? null,
     leakageAuditJson: (run.leakageAuditJson as AgentRunSummaryDTO["leakageAuditJson"]) ?? null,
     explainabilityJson: (run.explainabilityJson as AgentRunSummaryDTO["explainabilityJson"]) ?? null,
+    dataHealthJson: (run.dataHealthJson as AgentRunSummaryDTO["dataHealthJson"]) ?? null,
     testEvaluatedOnce: run.testEvaluatedOnce,
     error: run.error,
     startedAt: run.startedAt?.toISOString() ?? null,

@@ -25,6 +25,10 @@ import type {
   HarnessPlanDTO,
   SelfCorrectionLogItem,
 } from "@/lib/agent-types";
+import {
+  recordRunExperiments,
+  runDataHealthCheck,
+} from "./fase-b";
 import { checkOperation1Gate } from "./gate";
 import {
   appendSelfCorrectionLog,
@@ -392,6 +396,8 @@ export async function createAgentRun(params: {
   maxSteps: number;
   randomSeed?: number;
   requirePlanApproval?: boolean;
+  parentExperimentId?: string | null;
+  extraConfig?: Record<string, unknown>;
   baseRoot?: string;
   harnessDir?: string;
 }) {
@@ -422,7 +428,13 @@ export async function createAgentRun(params: {
       planStatus: requirePlan ? "pending_approval" : "approved",
       planJson: planJson as unknown as Record<string, unknown>,
       testEvaluatedOnce: false,
-      config: { resumeState: { messages: [], pendingToolQueue: [] } },
+      config: {
+        ...(params.extraConfig ?? {}),
+        ...(params.parentExperimentId
+          ? { parentExperimentId: params.parentExperimentId }
+          : {}),
+        resumeState: { messages: [], pendingToolQueue: [] },
+      },
     })
     .returning();
 
@@ -1581,13 +1593,62 @@ export async function executeRunLoop(
           message: `Langkah ${currentOp}.${currentStepNum} (${stepSpec.stepKey}) selesai.`,
           verifiedOutputs: check.verified,
         });
+        // Fitur #5: Data Health Score sebelum & sesudah cleaning (pasca 1.4).
+        if (runAutoSandboxScripts && currentOp === 1 && currentStepNum === 4) {
+          const dh = await runDataHealthCheck({
+            runId,
+            projectId: initialRun.projectId,
+            wsDir,
+            signal: controller.signal,
+          }).catch(() => null);
+          if (dh) {
+            await emitEvent(runId, stepRow?.id ?? null, "status", {
+              subtype: "data_health",
+              message: `Data Health Score selesai: sebelum ${dh.before?.score ?? "—"} → sesudah ${dh.after?.score ?? "—"} (Δ ${dh.delta_score !== null ? (dh.delta_score >= 0 ? `+${dh.delta_score}` : dh.delta_score) : "—"}).`,
+              dataHealth: dh,
+            });
+          }
+        }
         // Fitur #3: audit data leakage & overfitting tepat setelah latih_kandidat (2.4), sebelum pilih model (2.6).
         if (currentOp === 2 && currentStepNum === 4) {
           await runLeakageAuditIfReady(stepRow?.id ?? null);
+          await recordRunExperiments({
+            runId,
+            projectId: initialRun.projectId,
+            randomSeed,
+            wsDir,
+            parentExperimentId:
+              typeof initialRun.config?.parentExperimentId === "string"
+                ? initialRun.config.parentExperimentId
+                : null,
+          }).catch(() => undefined);
         }
         // Fitur #4: penjelasan model (SHAP / feature importance) tepat setelah pilih_model_terbaik (2.6), sebelum test set (2.7).
         if (currentOp === 2 && currentStepNum === 6) {
           await runExplainabilityIfReady(stepRow?.id ?? null);
+          await recordRunExperiments({
+            runId,
+            projectId: initialRun.projectId,
+            randomSeed,
+            wsDir,
+            parentExperimentId:
+              typeof initialRun.config?.parentExperimentId === "string"
+                ? initialRun.config.parentExperimentId
+                : null,
+          }).catch(() => undefined);
+        }
+        // Fitur #11: perbarui eksperimen terpilih dengan metrik test set (evaluasi 1×).
+        if (currentOp === 2 && currentStepNum === 7) {
+          await recordRunExperiments({
+            runId,
+            projectId: initialRun.projectId,
+            randomSeed,
+            wsDir,
+            parentExperimentId:
+              typeof initialRun.config?.parentExperimentId === "string"
+                ? initialRun.config.parentExperimentId
+                : null,
+          }).catch(() => undefined);
         }
         currentStepNum += 1;
         resumeState.messages = [];

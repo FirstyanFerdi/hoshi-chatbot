@@ -44,6 +44,7 @@ export async function GET(_request: NextRequest, context: RouteContext) {
           planJson: run.planJson ?? null,
           leakageAuditJson: run.leakageAuditJson ?? null,
           explainabilityJson: run.explainabilityJson ?? null,
+          dataHealthJson: run.dataHealthJson ?? null,
           testEvaluatedOnce: run.testEvaluatedOnce,
           error: run.error,
           startedAt: run.startedAt?.toISOString() ?? null,

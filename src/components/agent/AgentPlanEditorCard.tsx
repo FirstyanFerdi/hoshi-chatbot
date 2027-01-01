@@ -197,7 +197,9 @@ export function AgentPlanEditorCard({
                         </label>
                       )}
                     </div>
-                    <p className="text-[12px] text-muted">{step.tujuan}</p>
+                    <p className="text-[12px] text-muted">
+                      {step.tujuan.replace(/\*\*/g, "").replace(/`/g, "")}
+                    </p>
                     <p className="text-[10px] text-muted">
                       Output: <code>{step.expectedOutputs.join(", ")}</code>
                     </p>

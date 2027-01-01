@@ -105,6 +105,87 @@ export interface SelfCorrectionLogItem {
   timestamp: string;
 }
 
+export interface DataHealthBreakdownItem {
+  key: "missing" | "duplicates" | "dtypes" | "outliers";
+  label: string;
+  weight: number;
+  ratio: number;
+  score: number;
+  detail: string;
+}
+
+export interface DataHealthSnapshotDTO {
+  file: string;
+  rows: number;
+  columns: number;
+  total_cells: number;
+  missing_cells: number;
+  missing_ratio: number;
+  duplicate_rows: number;
+  duplicate_ratio: number;
+  bad_dtype_columns: number;
+  bad_dtype_ratio: number;
+  outlier_cells: number;
+  outlier_ratio: number;
+  score: number;
+  breakdown: DataHealthBreakdownItem[];
+}
+
+export interface DataHealthDTO {
+  formula: string;
+  weights: {
+    missing: number;
+    duplicates: number;
+    dtypes: number;
+    outliers: number;
+  };
+  before: DataHealthSnapshotDTO | null;
+  after: DataHealthSnapshotDTO | null;
+  delta_score: number | null;
+  computed_at: string;
+}
+
+export interface HarnessExperimentDTO {
+  id: string;
+  runId: string;
+  projectId: string;
+  projectName?: string;
+  datasetFilename: string;
+  datasetSha256: string;
+  problemType: string;
+  targetColumn: string;
+  modelName: string;
+  algorithm: string;
+  isBaseline: boolean;
+  isSelected: boolean;
+  params: Record<string, unknown>;
+  randomSeed: number;
+  primaryMetricName: string;
+  validationMetrics: Record<string, number | string>;
+  trainMetrics: Record<string, number | string>;
+  testMetrics: Record<string, number | string> | null;
+  overfittingGap: number | null;
+  trainDurationMs: number | null;
+  modelArtifactPath: string | null;
+  parentExperimentId: string | null;
+  createdAt: string;
+}
+
+export interface HarnessQaMessageDTO {
+  id: string;
+  runId: string;
+  projectId: string;
+  question: string;
+  answerText: string;
+  code: string;
+  stdout: string;
+  tableJson: Array<Record<string, unknown>> | null;
+  chartPaths: string[];
+  exitCode: number;
+  durationMs: number;
+  createdAt: string;
+}
+
 export interface AgentRunSummaryDTO {
   id: string;
   projectId: string;
@@ -121,6 +202,7 @@ export interface AgentRunSummaryDTO {
   planJson: HarnessPlanDTO | null;
   leakageAuditJson: LeakageAuditDTO | null;
   explainabilityJson: ExplainabilityDTO | null;
+  dataHealthJson: DataHealthDTO | null;
   testEvaluatedOnce: boolean;
   error: string | null;
   startedAt: string | null;

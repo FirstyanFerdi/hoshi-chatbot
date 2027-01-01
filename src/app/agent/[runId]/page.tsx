@@ -47,6 +47,7 @@ export default async function AgentRunPage({ params }: AgentRunPageProps) {
       planJson: (detail.run.planJson as AgentRunDetailDTO["run"]["planJson"]) ?? null,
       leakageAuditJson: (detail.run.leakageAuditJson as AgentRunDetailDTO["run"]["leakageAuditJson"]) ?? null,
       explainabilityJson: (detail.run.explainabilityJson as AgentRunDetailDTO["run"]["explainabilityJson"]) ?? null,
+      dataHealthJson: (detail.run.dataHealthJson as AgentRunDetailDTO["run"]["dataHealthJson"]) ?? null,
       testEvaluatedOnce: detail.run.testEvaluatedOnce,
       error: detail.run.error,
       startedAt: detail.run.startedAt?.toISOString() ?? null,

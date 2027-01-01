@@ -37,4 +37,7 @@ Menyajikan kualitas data terukur, perbandingan model interaktif, antarmuka tanya
 - Cara mencoba: buka `/agent/[runId]` → cek kartu **Data Health Score** → buka tab **Model & Prediksi** (Leaderboard) → tab **Tanya Data** (ajukan pertanyaan bahasa Indonesia) → halaman **Eksperimen** untuk bandingkan & jalankan ulang.
 
 ## Status
-- [ ] Disetujui pengguna untuk eksekusi
+- [x] Disetujui pengguna untuk eksekusi (`lanjut ke Fase B`)
+- [x] Implementasi selesai (migrasi `0003_fase_b_data_results.sql`, `src/server/harness/fase-b.ts`, API `qa`/`experiments`/`rerun`, UI `AgentDataHealthCard`, upgrade Leaderboard `AgentModelComparison`, `AgentDataQaPanel`, `/agent/experiments`, polish strip markdown `step.tujuan` di `AgentPlanEditorCard`)
+- [x] Verifikasi lulus (`eslint` 0/0, `tsc` 0, `vitest` 23/23 file / 86/86 test, E2E Playwright 12/12, verifikasi visual `1440px` & `390px`: Data Health `96.97 → 100.00` Δ `+3.03`, Leaderboard sortir, guard `test.csv` Q&A, tabel/grafik `qa_target.png`, eksperimen compare & rerun)
+- [ ] Menunggu persetujuan pengguna sebelum lanjut ke Fase C

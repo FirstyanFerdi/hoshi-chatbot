@@ -286,7 +286,7 @@ test("UI Data Agent /agent dan /agent/[runId]: upload CSV, approval tolak/setuju
 
     await page.getByRole("tab", { name: /Model & Prediksi/ }).click();
     await expect(
-      mainArea.getByRole("heading", { name: /Perbandingan Model/ }),
+      mainArea.getByRole("heading", { name: /Leaderboard Model/ }),
     ).toBeVisible();
     await expect(
       mainArea.getByRole("heading", { name: /Uji Prediksi Model Lokal/ }),

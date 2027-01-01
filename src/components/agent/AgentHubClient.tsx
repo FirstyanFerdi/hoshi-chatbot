@@ -314,10 +314,18 @@ export function AgentHubClient({
               algoritma + baseline, evaluasi test 1×, deploy).
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-success/40 bg-success/10 px-2.5 py-1 text-[11px] font-medium text-ink">
-            <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
-            Sandbox Docker Terisolasi
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/agent/experiments"
+              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1 text-[11px] font-medium text-ink hover:bg-card"
+            >
+              Riwayat Eksperimen
+            </Link>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-success/40 bg-success/10 px-2.5 py-1 text-[11px] font-medium text-ink">
+              <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
+              Sandbox Docker Terisolasi
+            </span>
+          </div>
         </div>
       </section>
 

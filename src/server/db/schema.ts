@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -359,6 +360,7 @@ export const harnessRuns = pgTable(
     planJson: jsonb("plan_json").$type<Record<string, unknown> | null>(),
     leakageAuditJson: jsonb("leakage_audit_json").$type<Record<string, unknown> | null>(),
     explainabilityJson: jsonb("explainability_json").$type<Record<string, unknown> | null>(),
+    dataHealthJson: jsonb("data_health_json").$type<Record<string, unknown> | null>(),
     testEvaluatedOnce: boolean("test_evaluated_once").notNull().default(false),
     config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
     error: text("error"),
@@ -483,5 +485,76 @@ export const deployedModels = pgTable(
   (table) => [
     index("deployed_models_project_idx").on(table.projectId),
     index("deployed_models_run_idx").on(table.runId),
+  ],
+);
+
+// --- Track C Fase B: Data Health, Eksperimen, dan Tanya Data ---
+
+export const harnessExperiments = pgTable(
+  "harness_experiments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => harnessRuns.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    datasetFilename: text("dataset_filename").notNull(),
+    datasetSha256: text("dataset_sha256").notNull(),
+    problemType: text("problem_type").notNull(),
+    targetColumn: text("target_column").notNull().default("target"),
+    modelName: text("model_name").notNull(),
+    algorithm: text("algorithm").notNull(),
+    isBaseline: boolean("is_baseline").notNull().default(false),
+    isSelected: boolean("is_selected").notNull().default(false),
+    params: jsonb("params").$type<Record<string, unknown>>().notNull().default({}),
+    randomSeed: integer("random_seed").notNull().default(42),
+    primaryMetricName: text("primary_metric_name").notNull(),
+    validationMetrics: jsonb("validation_metrics")
+      .$type<Record<string, number | string>>()
+      .notNull()
+      .default({}),
+    trainMetrics: jsonb("train_metrics")
+      .$type<Record<string, number | string>>()
+      .notNull()
+      .default({}),
+    testMetrics: jsonb("test_metrics").$type<Record<string, number | string> | null>(),
+    overfittingGap: doublePrecision("overfitting_gap"),
+    trainDurationMs: integer("train_duration_ms"),
+    modelArtifactPath: text("model_artifact_path"),
+    parentExperimentId: uuid("parent_experiment_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("harness_experiments_project_idx").on(table.projectId),
+    index("harness_experiments_run_idx").on(table.runId),
+    index("harness_experiments_sha_idx").on(table.datasetSha256),
+    index("harness_experiments_algo_idx").on(table.algorithm),
+  ],
+);
+
+export const harnessQaMessages = pgTable(
+  "harness_qa_messages",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => harnessRuns.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    question: text("question").notNull(),
+    answerText: text("answer_text").notNull(),
+    code: text("code").notNull().default(""),
+    stdout: text("stdout").notNull().default(""),
+    tableJson: jsonb("table_json").$type<Array<Record<string, unknown>> | null>(),
+    chartPaths: jsonb("chart_paths").$type<string[]>().notNull().default([]),
+    exitCode: integer("exit_code").notNull().default(0),
+    durationMs: integer("duration_ms").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("harness_qa_messages_run_created_idx").on(table.runId, table.createdAt),
   ],
 );

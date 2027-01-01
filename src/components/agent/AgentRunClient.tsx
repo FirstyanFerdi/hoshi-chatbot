@@ -12,6 +12,7 @@ import {
   Image as ImageIcon,
   Layers,
   Loader2,
+  MessageSquareText,
   Play,
   RefreshCw,
   ShieldAlert,
@@ -34,6 +35,8 @@ import type { ConversationSummary } from "@/server/services/conversations";
 import type { UsageSummary } from "@/server/services/usage";
 import { AgentApprovalCard } from "./AgentApprovalCard";
 import { AgentArtifactsGallery } from "./AgentArtifactsGallery";
+import { AgentDataHealthCard } from "./AgentDataHealthCard";
+import { AgentDataQaPanel } from "./AgentDataQaPanel";
 import { AgentIntelligenceCards } from "./AgentIntelligenceCards";
 import { AgentModelComparison } from "./AgentModelComparison";
 import { AgentPlanEditorCard } from "./AgentPlanEditorCard";
@@ -47,7 +50,7 @@ interface AgentRunClientProps {
   usage: UsageSummary;
 }
 
-type ActiveTab = "log" | "steps" | "models" | "artifacts";
+type ActiveTab = "log" | "steps" | "models" | "qa" | "artifacts";
 
 function EventCard({ event, runId }: { event: AgentEventDTO; runId: string }) {
   const p = event.payload ?? {};
@@ -318,7 +321,12 @@ function EventCard({ event, runId }: { event: AgentEventDTO; runId: string }) {
     );
   }
 
-  if (event.kind === "status" && (p.subtype === "leakage_audit" || p.subtype === "explainability")) {
+  if (
+    event.kind === "status" &&
+    (p.subtype === "leakage_audit" ||
+      p.subtype === "explainability" ||
+      p.subtype === "data_health")
+  ) {
     return (
       <article className="flex items-center justify-between gap-2 rounded-[10px] border border-success/40 bg-success/10 px-3 py-2 text-[12px] text-ink">
         <span className="inline-flex items-center gap-1.5 font-medium">
@@ -606,6 +614,15 @@ export function AgentRunClient({
             <dt className="inline text-muted">Seed: </dt>
             <dd className="inline tabular-nums font-medium">{run.randomSeed}</dd>
           </div>
+          {run.dataHealthJson ? (
+            <div>
+              <dt className="inline text-muted">Data Health: </dt>
+              <dd className="inline tabular-nums font-medium">
+                {run.dataHealthJson.before?.score ?? "—"} →{" "}
+                {run.dataHealthJson.after?.score ?? "—"}
+              </dd>
+            </div>
+          ) : null}
           <div>
             <dt className="inline text-muted">Test Set: </dt>
             <dd className="inline font-medium">
@@ -642,6 +659,15 @@ export function AgentRunClient({
             setActiveTab("log");
           }}
         />
+      </section>
+
+      <section className="space-y-2 border-b border-border-subtle pb-4">
+        <Link
+          href="/agent/experiments"
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-[8px] border border-border bg-card px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-surface"
+        >
+          Buka Riwayat Eksperimen
+        </Link>
       </section>
 
       {activeModel ? (
@@ -835,6 +861,11 @@ export function AgentRunClient({
                 icon: Sparkles,
               },
               {
+                id: "qa",
+                label: "Tanya Data",
+                icon: MessageSquareText,
+              },
+              {
                 id: "artifacts",
                 label: `Grafik & Laporan (${chartCount})`,
                 icon: ImageIcon,
@@ -926,11 +957,13 @@ export function AgentRunClient({
 
         {activeTab === "models" ? (
           <div className="space-y-4">
+            <AgentDataHealthCard dataHealth={run.dataHealthJson} />
             <AgentModelComparison
               runId={run.id}
               files={files}
               testEvaluatedOnce={run.testEvaluatedOnce}
               deployedModels={detail.deployedModels}
+              leakageAudit={run.leakageAuditJson}
             />
             <AgentIntelligenceCards
               runId={run.id}
@@ -940,6 +973,8 @@ export function AgentRunClient({
             <AgentPredictForm deployedModels={detail.deployedModels} />
           </div>
         ) : null}
+
+        {activeTab === "qa" ? <AgentDataQaPanel runId={run.id} /> : null}
 
         {activeTab === "artifacts" ? (
           <AgentArtifactsGallery

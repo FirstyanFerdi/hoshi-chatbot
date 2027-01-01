@@ -54,6 +54,27 @@ export const updateAgentPlanSchema = z.object({
   steps: z.array(planStepEditSchema).min(1).max(40),
 });
 
+export const createQaMessageSchema = z.object({
+  question: z
+    .string({ error: "Pertanyaan wajib diisi." })
+    .trim()
+    .min(3, { error: "Pertanyaan minimal 3 karakter." })
+    .max(1000, { error: "Pertanyaan maksimal 1.000 karakter." }),
+});
+
+export const rerunExperimentSchema = z
+  .object({
+    randomSeed: z.number().int().min(0).max(999_999).optional(),
+    maxSteps: z.number().int().min(5).max(100).optional(),
+    providerId: z.uuid({ error: "ID provider tidak valid." }).optional(),
+    model: z.string().trim().min(1).max(160).optional(),
+    paramsNote: z.string().trim().max(500).optional(),
+    requirePlanApproval: z.boolean().default(false),
+  })
+  .optional();
+
 export type CreateAgentRunInput = z.infer<typeof createAgentRunSchema>;
 export type ApproveAgentActionInput = z.infer<typeof approveAgentActionSchema>;
 export type UpdateAgentPlanInput = z.infer<typeof updateAgentPlanSchema>;
+export type CreateQaMessageInput = z.infer<typeof createQaMessageSchema>;
+export type RerunExperimentInput = z.infer<typeof rerunExperimentSchema>;
