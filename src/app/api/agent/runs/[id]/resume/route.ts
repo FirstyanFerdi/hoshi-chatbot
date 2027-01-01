@@ -56,6 +56,19 @@ export async function POST(request: NextRequest, context: RouteContext) {
 
   const cfg = (detail.run.config ?? {}) as Record<string, unknown>;
   const prevResume = (cfg.resumeState ?? {}) as Record<string, unknown>;
+  const prevMessages = Array.isArray(prevResume.messages)
+    ? (prevResume.messages as Array<Record<string, unknown>>)
+    : [];
+  const guidance = parsed.data?.userGuidance?.trim();
+  const nextMessages = guidance
+    ? [
+        ...prevMessages,
+        {
+          role: "user",
+          content: `[ARAHAN PENGGUNA] ${guidance}`,
+        },
+      ]
+    : prevMessages;
 
   await db
     .update(harnessRuns)
@@ -65,7 +78,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
       error: null,
       config: {
         ...cfg,
-        resumeState: { ...prevResume, stepRetryCount: 0 },
+        resumeState: {
+          ...prevResume,
+          messages: nextMessages,
+          stepRetryCount: 0,
+        },
       },
       updatedAt: new Date(),
     })

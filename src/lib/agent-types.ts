@@ -28,6 +28,83 @@ export type HarnessEventKind =
 
 export type HarnessApprovalStatus = "pending" | "approved" | "rejected";
 
+export interface HarnessPlanStep {
+  operation: 1 | 2;
+  stepNumber: number;
+  stepKey: string;
+  title: string;
+  tujuan: string;
+  expectedOutputs: string[];
+  required: boolean;
+  enabled: boolean;
+  notes: string;
+}
+
+export interface HarnessPlanDTO {
+  version: 1;
+  goal: string;
+  randomSeed: number;
+  createdAt: string;
+  approvedAt: string | null;
+  steps: HarnessPlanStep[];
+}
+
+export interface LeakageCandidateCheck {
+  name: string;
+  algorithm: string;
+  is_baseline?: boolean;
+  train_metric: number | null;
+  val_metric: number | null;
+  gap: number | null;
+  overfit_risk: "low" | "moderate" | "high" | "unknown";
+}
+
+export interface LeakageAuditDTO {
+  primary_metric: string;
+  problem_type: "classification" | "regression" | string;
+  overall_risk: "low" | "moderate" | "high";
+  exact_train_val_overlap: number;
+  extreme_correlations: Array<{ feature: string; abs_corr: number }>;
+  static_warnings: string[];
+  candidates: LeakageCandidateCheck[];
+  recommendations: string[];
+  checked_test_set: boolean;
+}
+
+export interface ExplainabilityFeature {
+  feature: string;
+  importance: number;
+  direction?: "positif" | "negatif" | "campuran" | string;
+  signed_mean?: number | null;
+}
+
+export interface ExplainabilityDTO {
+  algorithm: string;
+  problem_type: string;
+  method_used: string;
+  shap_supported: boolean;
+  fallback_reason: string | null;
+  sample_size: number;
+  top_features: ExplainabilityFeature[];
+  plain_summary_id: string;
+  charts: string[];
+  checked_test_set: boolean;
+}
+
+export interface SelfCorrectionLogItem {
+  attempt: number;
+  maxAttempts: number;
+  operation: number;
+  stepNumber: number;
+  stepKey: string;
+  trigger: "python_error" | "anomaly";
+  symptom: string;
+  diagnosis: string;
+  fixSummary: string;
+  scriptPath: string | null;
+  timestamp: string;
+}
+
 export interface AgentRunSummaryDTO {
   id: string;
   projectId: string;
@@ -39,6 +116,11 @@ export interface AgentRunSummaryDTO {
   currentStep: number;
   maxSteps: number;
   stepsUsed: number;
+  randomSeed: number;
+  planStatus: "pending_approval" | "approved" | string;
+  planJson: HarnessPlanDTO | null;
+  leakageAuditJson: LeakageAuditDTO | null;
+  explainabilityJson: ExplainabilityDTO | null;
   testEvaluatedOnce: boolean;
   error: string | null;
   startedAt: string | null;

@@ -19,6 +19,13 @@ export const createAgentRunSchema = z.object({
     .min(5, { error: "Batas langkah minimal 5." })
     .max(100, { error: "Batas langkah maksimal 100." })
     .default(30),
+  randomSeed: z
+    .number()
+    .int({ error: "Seed harus bilangan bulat." })
+    .min(0, { error: "Seed minimal 0." })
+    .max(999_999, { error: "Seed maksimal 999.999." })
+    .default(42),
+  requirePlanApproval: z.boolean().default(false),
   autoStart: z.boolean().default(true),
 });
 
@@ -31,8 +38,22 @@ export const approveAgentActionSchema = z.object({
 export const resumeAgentRunSchema = z
   .object({
     maxSteps: z.number().int().min(5).max(100).optional(),
+    userGuidance: z.string().trim().max(1000).optional(),
   })
   .optional();
 
+export const planStepEditSchema = z.object({
+  operation: z.union([z.literal(1), z.literal(2)]),
+  stepNumber: z.number().int().min(1).max(20),
+  enabled: z.boolean().optional(),
+  notes: z.string().trim().max(600).optional(),
+});
+
+export const updateAgentPlanSchema = z.object({
+  randomSeed: z.number().int().min(0).max(999_999).optional(),
+  steps: z.array(planStepEditSchema).min(1).max(40),
+});
+
 export type CreateAgentRunInput = z.infer<typeof createAgentRunSchema>;
 export type ApproveAgentActionInput = z.infer<typeof approveAgentActionSchema>;
+export type UpdateAgentPlanInput = z.infer<typeof updateAgentPlanSchema>;

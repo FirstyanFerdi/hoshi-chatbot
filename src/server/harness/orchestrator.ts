@@ -21,13 +21,26 @@ import type {
 import { getProviderRuntimeConfig } from "@/server/services/providers";
 import { getProfileSettings } from "@/server/services/settings";
 import { logUsage } from "@/server/services/usage";
+import type {
+  HarnessPlanDTO,
+  SelfCorrectionLogItem,
+} from "@/lib/agent-types";
 import { checkOperation1Gate } from "./gate";
+import {
+  appendSelfCorrectionLog,
+  buildDefaultPlan,
+  buildExplainabilityScript,
+  buildLeakageAuditScript,
+  detectPythonAnomalies,
+  getDisabledExpectedOutputs,
+  getPlanStepConfig,
+} from "./intelligence";
 import {
   loadHarnessDocuments,
   type HarnessStepSpec,
   type LoadedHarnessDocs,
 } from "./loader";
-import { cancelSandboxExecution } from "./python-runner";
+import { cancelSandboxExecution, executePythonInSandbox } from "./python-runner";
 import {
   ALL_HARNESS_TOOLS,
   type HarnessTool,
@@ -122,6 +135,8 @@ export interface OrchestratorDeps {
   tools?: readonly HarnessTool[];
   getAdapter?: (type: LLMProviderConfig["type"]) => LLMAdapter;
   getProviderCfg?: (providerId: string) => Promise<LLMProviderConfig | null>;
+  /** Paksa jalankan audit leakage & SHAP otomatis walau memakai deps.tools kustom. */
+  enableAutoScripts?: boolean;
 }
 
 function cleanToolJsonSchema(schema: z.ZodType): Record<string, unknown> {
@@ -184,7 +199,7 @@ export function isTrainingScriptHeuristic(
   return false;
 }
 
-async function emitEvent(
+export async function emitEvent(
   runId: string,
   stepId: string | null,
   kind: RunEventPayload["kind"],
@@ -221,7 +236,7 @@ async function emitEvent(
   return ev;
 }
 
-async function syncStateFile(runId: string, baseRoot: string): Promise<void> {
+export async function syncStateFile(runId: string, baseRoot: string = WORKSPACES_ROOT): Promise<void> {
   const db = getDb();
   const [run] = await db
     .select()
@@ -250,6 +265,8 @@ async function syncStateFile(runId: string, baseRoot: string): Promise<void> {
         currentStep: run.currentStep,
         stepsUsed: run.stepsUsed,
         maxSteps: run.maxSteps,
+        randomSeed: run.randomSeed,
+        planStatus: run.planStatus,
         testEvaluatedOnce: run.testEvaluatedOnce,
         error: run.error,
         updatedAt: new Date().toISOString(),
@@ -340,12 +357,15 @@ function buildStepSystemPrompt(
   stepSpec: HarnessStepSpec,
   baseProfilePrompt: string,
   testEvaluatedOnce: boolean,
+  randomSeed: number,
+  planStepNotes?: string,
 ): string {
   return [
     baseProfilePrompt,
     docs.masterPrompt,
     `---`,
     `TUJUAN PENGGUNA:\n${goal}`,
+    `RANDOM SEED REPRODUSIBILITAS: ${randomSeed}`,
     `---`,
     `OPERASI AKTIF: Operasi ${stepSpec.operation} — Langkah ${stepSpec.stepNumber}/8 (${stepSpec.stepKey}: ${stepSpec.title})`,
     `Tujuan: ${stepSpec.tujuan}`,
@@ -354,6 +374,7 @@ function buildStepSystemPrompt(
     `File Output wajib: ${stepSpec.expectedOutputs.join(", ")}`,
     `Kriteria Selesai: ${stepSpec.kriteriaSelesai}`,
     `Instruksi Langkah:\n${stepSpec.prompt}`,
+    planStepNotes ? `CATATAN / INSTRUKSI TAMBAHAN PENGGUNA:\n${planStepNotes}` : "",
     testEvaluatedOnce
       ? `PERINGATAN KERAS: test.csv SUDAH dievaluasi satu kali. Dilarang membaca atau menguji test.csv lagi.`
       : "",
@@ -369,12 +390,20 @@ export async function createAgentRun(params: {
   model: string;
   goal: string;
   maxSteps: number;
+  randomSeed?: number;
+  requirePlanApproval?: boolean;
   baseRoot?: string;
   harnessDir?: string;
 }) {
   const baseRoot = params.baseRoot ?? WORKSPACES_ROOT;
   await ensureWorkspace(params.projectId, baseRoot);
   const docs = await loadHarnessDocuments(params.harnessDir);
+  const randomSeed = params.randomSeed ?? 42;
+  const requirePlan = Boolean(params.requirePlanApproval);
+  const planJson = buildDefaultPlan(docs, params.goal, randomSeed);
+  if (!requirePlan) {
+    planJson.approvedAt = new Date().toISOString();
+  }
 
   const db = getDb();
   const [run] = await db
@@ -384,11 +413,14 @@ export async function createAgentRun(params: {
       providerId: params.providerId,
       model: params.model,
       goal: params.goal,
-      status: "paused",
+      status: requirePlan ? "waiting_approval" : "paused",
       currentOperation: 1,
       currentStep: 1,
       maxSteps: params.maxSteps,
       stepsUsed: 0,
+      randomSeed,
+      planStatus: requirePlan ? "pending_approval" : "approved",
+      planJson: planJson as unknown as Record<string, unknown>,
       testEvaluatedOnce: false,
       config: { resumeState: { messages: [], pendingToolQueue: [] } },
     })
@@ -414,7 +446,10 @@ export async function createAgentRun(params: {
   );
 
   await emitEvent(run.id, null, "status", {
-    message: `Run dibuat (${allSpecs.length} langkah: Operasi 1 → Gate → Operasi 2, batas ${params.maxSteps} langkah).`,
+    subtype: requirePlan ? "plan_proposed" : undefined,
+    message: requirePlan
+      ? `Draft rencana dibuat (${allSpecs.length} langkah, seed=${randomSeed}). Tinjau, edit catatan/langkah opsional, lalu klik Setujui Rencana.`
+      : `Run dibuat (${allSpecs.length} langkah: Operasi 1 → Gate → Operasi 2, batas ${params.maxSteps} langkah, seed=${randomSeed}).`,
   });
   await syncStateFile(run.id, baseRoot);
   return run;
@@ -630,6 +665,9 @@ export async function executeRunLoop(
   if (!initialRun) return;
 
   if (initialRun.status === "completed") return;
+  if (initialRun.planStatus === "pending_approval") {
+    return;
+  }
 
   let docs: LoadedHarnessDocs;
   try {
@@ -682,8 +720,147 @@ export async function executeRunLoop(
   let currentStepNum = initialRun.currentStep;
   let stepsUsed = initialRun.stepsUsed;
   const maxSteps = initialRun.maxSteps;
+  const randomSeed = initialRun.randomSeed ?? 42;
+  const planJson = (initialRun.planJson ?? null) as HarnessPlanDTO | null;
+  const runAutoSandboxScripts = !deps.tools || deps.enableAutoScripts === true;
   let testEvaluatedOnce = initialRun.testEvaluatedOnce;
   const resumeState = getResumeState(initialRun.config);
+
+  const runLeakageAuditIfReady = async (stepRowId: string | null) => {
+    if (!runAutoSandboxScripts) return;
+    const sumExists = await stat(
+      path.join(wsDir, "models", "candidates", "training_summary.json"),
+    ).catch(() => null);
+    if (!sumExists || sumExists.size === 0) return;
+
+    const relScript = "scripts/audit_leakage_overfitting.py";
+    await writeFile(path.join(wsDir, relScript), buildLeakageAuditScript(), "utf-8");
+    const execId = `leak-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const active = getActiveRunsMap().get(runId);
+    if (active) active.activeExecutionId = execId;
+    const res = await executePythonInSandbox({
+      executionId: execId,
+      projectId: initialRun.projectId,
+      scriptPath: relScript,
+      timeoutSec: 120,
+      cpus: 1,
+      memoryMb: 1024,
+      signal: controller.signal,
+    }).catch(() => null);
+    if (active) active.activeExecutionId = null;
+    if (!res || res.exitCode !== 0 || controller.signal.aborted) return;
+
+    const rawJson = await readFile(
+      path.join(wsDir, "models", "best", "leakage_audit.json"),
+      "utf-8",
+    ).catch(() => "");
+    if (!rawJson) return;
+    try {
+      const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+      await db
+        .update(harnessRuns)
+        .set({ leakageAuditJson: parsed, updatedAt: new Date() })
+        .where(eq(harnessRuns.id, runId));
+      await emitEvent(runId, stepRowId, "status", {
+        subtype: "leakage_audit",
+        message: `Audit leakage & overfitting selesai (risiko: ${String(parsed.overall_risk ?? "unknown").toUpperCase()}, overlap train∩val: ${String(parsed.exact_train_val_overlap ?? 0)}).`,
+        leakageAudit: parsed,
+      });
+    } catch {
+      // Abaikan bila JSON rusak.
+    }
+  };
+
+  const runExplainabilityIfReady = async (stepRowId: string | null) => {
+    if (!runAutoSandboxScripts) return;
+    const bestExists = await stat(
+      path.join(wsDir, "models", "best", "model.joblib"),
+    ).catch(() => null);
+    const selExists = await stat(
+      path.join(wsDir, "models", "best", "selection.json"),
+    ).catch(() => null);
+    if (!bestExists || !selExists) return;
+
+    const relScript = "scripts/explain_model.py";
+    await writeFile(
+      path.join(wsDir, relScript),
+      buildExplainabilityScript(randomSeed),
+      "utf-8",
+    );
+    const execId = `shap-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const active = getActiveRunsMap().get(runId);
+    if (active) active.activeExecutionId = execId;
+    const res = await executePythonInSandbox({
+      executionId: execId,
+      projectId: initialRun.projectId,
+      scriptPath: relScript,
+      timeoutSec: 120,
+      cpus: 1,
+      memoryMb: 1024,
+      signal: controller.signal,
+    }).catch(() => null);
+    if (active) active.activeExecutionId = null;
+    if (!res || res.exitCode !== 0 || controller.signal.aborted) return;
+
+    const rawJson = await readFile(
+      path.join(wsDir, "models", "best", "explainability.json"),
+      "utf-8",
+    ).catch(() => "");
+    if (!rawJson) return;
+    try {
+      const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+      await db
+        .update(harnessRuns)
+        .set({ explainabilityJson: parsed, updatedAt: new Date() })
+        .where(eq(harnessRuns.id, runId));
+      await emitEvent(runId, stepRowId, "status", {
+        subtype: "explainability",
+        message: `Penjelasan model selesai (${String(parsed.method_used ?? "importance")}, SHAP: ${parsed.shap_supported ? "aktif" : "fallback"}).`,
+        explainability: parsed,
+      });
+    } catch {
+      // Abaikan bila JSON rusak.
+    }
+  };
+
+  const recordSelfCorrection = async (
+    stepRowId: string | null,
+    stepSpec: HarnessStepSpec,
+    attempt: number,
+    trigger: "python_error" | "anomaly",
+    symptom: string,
+    diagnosis: string,
+    scriptPath: string | null,
+  ) => {
+    const entry: SelfCorrectionLogItem = {
+      attempt,
+      maxAttempts: MAX_PYTHON_RETRIES,
+      operation: stepSpec.operation,
+      stepNumber: stepSpec.stepNumber,
+      stepKey: stepSpec.stepKey,
+      trigger,
+      symptom,
+      diagnosis,
+      fixSummary:
+        attempt < MAX_PYTHON_RETRIES
+          ? `Agent diminta melakukan perbaikan terfokus #${attempt} tanpa menyentuh test.csv.`
+          : `Batas ${MAX_PYTHON_RETRIES}× perbaikan tercapai; berhenti menunggu arahan pengguna.`,
+      scriptPath,
+      timestamp: new Date().toISOString(),
+    };
+    await appendSelfCorrectionLog(wsDir, entry);
+    await emitEvent(runId, stepRowId, "status", {
+      subtype: "self_correction",
+      message: `Self-correction ${attempt}/${MAX_PYTHON_RETRIES} (${trigger}): ${diagnosis}`,
+      correction: entry,
+    });
+    if (attempt < MAX_PYTHON_RETRIES) {
+      resumeState.messages.push({
+        role: "user",
+        content: `[SELF-CORRECTION ${attempt}/${MAX_PYTHON_RETRIES}] Terdeteksi ${trigger === "anomaly" ? "anomali hasil" : "error eksekusi Python"} pada ${scriptPath ?? "skrip"}: ${symptom}\nDiagnosis awal: ${diagnosis}\nLakukan SATU perbaikan terfokus lalu jalankan ulang. Jangan menyentuh data/raw/ atau test.csv.`,
+      });
+    }
+  };
 
   const saveProgress = async (
     status: (typeof harnessRuns.$inferSelect)["status"],
@@ -752,7 +929,11 @@ export async function executeRunLoop(
     stepRowId: string | null,
     stepSpec: HarnessStepSpec,
     approved: boolean,
-  ): Promise<{ pausedForApproval: boolean; pythonFailed: boolean }> => {
+  ): Promise<{
+    pausedForApproval: boolean;
+    pythonFailed: boolean;
+    anomaly?: { trigger: "python_error" | "anomaly"; symptom: string; diagnosis: string; scriptPath: string | null };
+  }> => {
     const tool = toolMap.get(item.name);
     if (!tool) {
       const errMsg = `Tool "${item.name}" tidak tersedia pada mode Data Agent.`;
@@ -877,6 +1058,9 @@ export async function executeRunLoop(
     });
 
     let pythonFailed = false;
+    let anomalyInfo:
+      | { trigger: "python_error" | "anomaly"; symptom: string; diagnosis: string; scriptPath: string | null }
+      | undefined;
     try {
       const res = await tool.execute(parsed.data, toolCtx);
       const active = getActiveRunsMap().get(runId);
@@ -885,18 +1069,40 @@ export async function executeRunLoop(
       if (item.name === "run_python") {
         const exitCode = Number(res.data.exitCode ?? 0);
         const timedOut = Boolean(res.data.timedOut);
-        if (exitCode !== 0 || timedOut) {
+        const stdoutStr = String(res.data.stdout ?? "");
+        const stderrStr = String(res.data.stderr ?? "");
+        const scriptPathStr = res.data.scriptPath ? String(res.data.scriptPath) : null;
+
+        const anomaly = await detectPythonAnomalies({
+          wsDir,
+          operation: currentOp,
+          stepNumber: currentStepNum,
+          stdout: stdoutStr,
+          stderr: stderrStr,
+          exitCode,
+          timedOut,
+        });
+
+        if (exitCode !== 0 || timedOut || anomaly.hasAnomaly) {
           pythonFailed = true;
+          anomalyInfo = {
+            trigger: exitCode !== 0 || timedOut ? "python_error" : "anomaly",
+            symptom: anomaly.symptom,
+            diagnosis: anomaly.diagnosis,
+            scriptPath: scriptPathStr,
+          };
         }
+
         await emitEvent(runId, stepRowId, "python_run", {
           scriptPath: res.data.scriptPath,
           phase: res.data.phase,
           exitCode,
           timedOut,
           durationMs: res.data.durationMs,
-          stdout: String(res.data.stdout ?? "").slice(0, 8000),
-          stderr: String(res.data.stderr ?? "").slice(0, 8000),
+          stdout: stdoutStr.slice(0, 8000),
+          stderr: stderrStr.slice(0, 8000),
           newCharts: res.data.newCharts ?? [],
+          anomalyDetected: anomaly.hasAnomaly && exitCode === 0 && !timedOut ? anomaly.symptom : null,
         });
 
         // Jika langkah 7 Op 2 (uji_test_sekali) berhasil & menghasilkan test_metrics.json, kunci selamanya!
@@ -956,7 +1162,7 @@ export async function executeRunLoop(
     }
 
     void stepSpec;
-    return { pausedForApproval: false, pythonFailed };
+    return { pausedForApproval: false, pythonFailed, anomaly: anomalyInfo };
   };
 
   try {
@@ -986,7 +1192,7 @@ export async function executeRunLoop(
             .set({ status: "running", updatedAt: new Date() })
             .where(eq(harnessSteps.id, stepRow.id));
         }
-        const { pausedForApproval, pythonFailed } = await processToolCall(
+        const { pausedForApproval, pythonFailed, anomaly } = await processToolCall(
           pendingCall,
           stepRow?.id ?? null,
           stepSpec,
@@ -1006,15 +1212,24 @@ export async function executeRunLoop(
               .set({ retryCount: nextRetry, updatedAt: new Date() })
               .where(eq(harnessSteps.id, stepRow.id));
           }
+          await recordSelfCorrection(
+            stepRow?.id ?? null,
+            stepSpec,
+            nextRetry,
+            anomaly?.trigger ?? "python_error",
+            anomaly?.symptom ?? "Eksekusi Python gagal.",
+            anomaly?.diagnosis ?? "Periksa traceback error lalu perbaiki skrip.",
+            anomaly?.scriptPath ?? null,
+          );
           if (nextRetry >= MAX_PYTHON_RETRIES) {
-            const msg = `Gagal menjalankan Python ${MAX_PYTHON_RETRIES}× berturut-turut pada langkah ${currentOp}.${currentStepNum}. Periksa error lalu klik Lanjutkan setelah diperbaiki.`;
+            const msg = `Gagal memperbaiki langkah ${currentOp}.${currentStepNum} setelah ${MAX_PYTHON_RETRIES}× percobaan self-correction. Berikan arahan perbaikan lalu klik Lanjutkan.`;
             if (stepRow) {
               await db
                 .update(harnessSteps)
                 .set({ status: "failed", summary: msg, finishedAt: new Date(), updatedAt: new Date() })
                 .where(eq(harnessSteps.id, stepRow.id));
             }
-            await emitEvent(runId, stepRow?.id ?? null, "error", { message: msg });
+            await emitEvent(runId, stepRow?.id ?? null, "error", { message: msg, needsUserInput: true });
             await saveProgress("failed", msg);
             return;
           }
@@ -1046,7 +1261,7 @@ export async function executeRunLoop(
       const stepRow = await getStepRow(currentOp, currentStepNum);
       const stepSpec = getStepSpec(currentOp, currentStepNum);
       if (!stepSpec) break;
-      const { pausedForApproval, pythonFailed } = await processToolCall(
+      const { pausedForApproval, pythonFailed, anomaly } = await processToolCall(
         nextCall,
         stepRow?.id ?? null,
         stepSpec,
@@ -1062,15 +1277,24 @@ export async function executeRunLoop(
             .set({ retryCount: nextRetry, updatedAt: new Date() })
             .where(eq(harnessSteps.id, stepRow.id));
         }
+        await recordSelfCorrection(
+          stepRow?.id ?? null,
+          stepSpec,
+          nextRetry,
+          anomaly?.trigger ?? "python_error",
+          anomaly?.symptom ?? "Eksekusi Python gagal.",
+          anomaly?.diagnosis ?? "Periksa traceback error lalu perbaiki skrip.",
+          anomaly?.scriptPath ?? null,
+        );
         if (nextRetry >= MAX_PYTHON_RETRIES) {
-          const msg = `Gagal menjalankan Python ${MAX_PYTHON_RETRIES}× berturut-turut pada langkah ${currentOp}.${currentStepNum}.`;
+          const msg = `Gagal memperbaiki langkah ${currentOp}.${currentStepNum} setelah ${MAX_PYTHON_RETRIES}× percobaan self-correction. Berikan arahan perbaikan lalu klik Lanjutkan.`;
           if (stepRow) {
             await db
               .update(harnessSteps)
               .set({ status: "failed", summary: msg, finishedAt: new Date(), updatedAt: new Date() })
               .where(eq(harnessSteps.id, stepRow.id));
           }
-          await emitEvent(runId, stepRow?.id ?? null, "error", { message: msg });
+          await emitEvent(runId, stepRow?.id ?? null, "error", { message: msg, needsUserInput: true });
           await saveProgress("failed", msg);
           return;
         }
@@ -1087,8 +1311,13 @@ export async function executeRunLoop(
       const stepSpec = getStepSpec(currentOp, currentStepNum);
       if (!stepSpec) {
         if (currentOp === 1) {
-          // GATE KERAS: Operasi 2 dilarang dimulai sampai semua output Op 1 valid!
-          const gate = await checkOperation1Gate(wsDir, docs.operation1Steps);
+          // GATE KERAS: Operasi 2 dilarang dimulai sampai semua output wajib Op 1 valid!
+          const skipOutputs = getDisabledExpectedOutputs(planJson, 1);
+          const gate = await checkOperation1Gate(
+            wsDir,
+            docs.operation1Steps,
+            skipOutputs,
+          );
           await emitEvent(runId, null, "gate_check", {
             passed: gate.passed,
             summary: gate.summary,
@@ -1122,6 +1351,29 @@ export async function executeRunLoop(
       }
 
       const stepRow = await getStepRow(currentOp, currentStepNum);
+      const planStepCfg = getPlanStepConfig(planJson, currentOp, currentStepNum);
+      if (planStepCfg && !planStepCfg.enabled && !planStepCfg.required) {
+        if (stepRow) {
+          await db
+            .update(harnessSteps)
+            .set({
+              status: "skipped",
+              summary: "Dilewati sesuai rencana yang disetujui pengguna.",
+              finishedAt: new Date(),
+              updatedAt: new Date(),
+            })
+            .where(eq(harnessSteps.id, stepRow.id));
+        }
+        await emitEvent(runId, stepRow?.id ?? null, "status", {
+          message: `Langkah ${currentOp}.${currentStepNum} (${stepSpec.stepKey}) dilewati sesuai rencana.`,
+        });
+        currentStepNum += 1;
+        resumeState.messages = [];
+        resumeState.stepRetryCount = 0;
+        await saveProgress("running");
+        continue;
+      }
+
       if (stepRow && stepRow.status !== "running") {
         await db
           .update(harnessSteps)
@@ -1150,6 +1402,8 @@ export async function executeRunLoop(
         stepSpec,
         profile.systemPrompt,
         testEvaluatedOnce,
+        randomSeed,
+        planStepCfg?.notes,
       );
 
       let assistantText = "";
@@ -1252,16 +1506,22 @@ export async function executeRunLoop(
         resumeState.pendingToolQueue = parsedQueue;
 
         let hadPythonFailure = false;
+        let lastAnomaly:
+          | { trigger: "python_error" | "anomaly"; symptom: string; diagnosis: string; scriptPath: string | null }
+          | undefined;
         while (resumeState.pendingToolQueue.length > 0) {
           const next = resumeState.pendingToolQueue.shift()!;
-          const { pausedForApproval, pythonFailed } = await processToolCall(
+          const { pausedForApproval, pythonFailed, anomaly } = await processToolCall(
             next,
             stepRow?.id ?? null,
             stepSpec,
             false,
           );
           if (pausedForApproval) return;
-          if (pythonFailed) hadPythonFailure = true;
+          if (pythonFailed) {
+            hadPythonFailure = true;
+            lastAnomaly = anomaly;
+          }
         }
 
         if (hadPythonFailure) {
@@ -1273,15 +1533,24 @@ export async function executeRunLoop(
               .set({ retryCount: nextRetry, updatedAt: new Date() })
               .where(eq(harnessSteps.id, stepRow.id));
           }
+          await recordSelfCorrection(
+            stepRow?.id ?? null,
+            stepSpec,
+            nextRetry,
+            lastAnomaly?.trigger ?? "python_error",
+            lastAnomaly?.symptom ?? "Eksekusi Python gagal.",
+            lastAnomaly?.diagnosis ?? "Periksa traceback error lalu perbaiki skrip.",
+            lastAnomaly?.scriptPath ?? null,
+          );
           if (nextRetry >= MAX_PYTHON_RETRIES) {
-            const msg = `Gagal menjalankan Python ${MAX_PYTHON_RETRIES}× berturut-turut pada langkah ${currentOp}.${currentStepNum}. Periksa error lalu klik Lanjutkan setelah diperbaiki.`;
+            const msg = `Gagal memperbaiki langkah ${currentOp}.${currentStepNum} setelah ${MAX_PYTHON_RETRIES}× percobaan self-correction. Berikan arahan perbaikan lalu klik Lanjutkan.`;
             if (stepRow) {
               await db
                 .update(harnessSteps)
                 .set({ status: "failed", summary: msg, finishedAt: new Date(), updatedAt: new Date() })
                 .where(eq(harnessSteps.id, stepRow.id));
             }
-            await emitEvent(runId, stepRow?.id ?? null, "error", { message: msg });
+            await emitEvent(runId, stepRow?.id ?? null, "error", { message: msg, needsUserInput: true });
             await saveProgress("failed", msg);
             return;
           }
@@ -1312,6 +1581,14 @@ export async function executeRunLoop(
           message: `Langkah ${currentOp}.${currentStepNum} (${stepSpec.stepKey}) selesai.`,
           verifiedOutputs: check.verified,
         });
+        // Fitur #3: audit data leakage & overfitting tepat setelah latih_kandidat (2.4), sebelum pilih model (2.6).
+        if (currentOp === 2 && currentStepNum === 4) {
+          await runLeakageAuditIfReady(stepRow?.id ?? null);
+        }
+        // Fitur #4: penjelasan model (SHAP / feature importance) tepat setelah pilih_model_terbaik (2.6), sebelum test set (2.7).
+        if (currentOp === 2 && currentStepNum === 6) {
+          await runExplainabilityIfReady(stepRow?.id ?? null);
+        }
         currentStepNum += 1;
         resumeState.messages = [];
         resumeState.stepRetryCount = 0;

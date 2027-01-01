@@ -54,6 +54,8 @@ export function AgentHubClient({
 
   const [goal, setGoal] = useState("");
   const [maxSteps, setMaxSteps] = useState(30);
+  const [randomSeed, setRandomSeed] = useState(42);
+  const [requirePlanApproval, setRequirePlanApproval] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -241,6 +243,8 @@ export function AgentHubClient({
           model: model.trim(),
           goal: goal.trim(),
           maxSteps: Math.min(100, Math.max(5, Math.round(maxSteps || 30))),
+          randomSeed: Math.min(999_999, Math.max(0, Math.round(Number(randomSeed) || 42))),
+          requirePlanApproval,
           autoStart: true,
         }),
       });
@@ -352,7 +356,7 @@ export function AgentHubClient({
         ) : null}
 
         <form onSubmit={handleCreateRun} className="mt-4 space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-3">
             <div className="space-y-1.5">
               <label htmlFor="agent-project" className="block text-[12px] font-semibold text-ink">
                 Project Workspace
@@ -389,6 +393,22 @@ export function AgentHubClient({
                 value={maxSteps}
                 onChange={(e) => setMaxSteps(Number(e.target.value))}
                 className="h-10 w-full rounded-[10px] border border-border bg-surface px-3 text-[13px] text-ink"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="agent-seed" className="block text-[12px] font-semibold text-ink">
+                Random Seed
+              </label>
+              <input
+                id="agent-seed"
+                type="number"
+                min={0}
+                max={999_999}
+                step={1}
+                value={randomSeed}
+                onChange={(e) => setRandomSeed(Number(e.target.value))}
+                className="h-10 w-full rounded-[10px] border border-border bg-surface px-3 text-[13px] tabular-nums text-ink"
               />
             </div>
           </div>
@@ -595,10 +615,15 @@ export function AgentHubClient({
           ) : null}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <p className="text-[11px] text-muted">
-              Aksi berisiko (unduh dataset, timpa file, training, deploy model) akan
-              berhenti meminta persetujuanmu di layar run.
-            </p>
+            <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] font-medium text-ink">
+              <input
+                type="checkbox"
+                checked={requirePlanApproval}
+                onChange={(e) => setRequirePlanApproval(e.target.checked)}
+                className="h-4 w-4 accent-accent"
+              />
+              <span>Tinjau rencana sebelum eksekusi</span>
+            </label>
             <button
               type="submit"
               disabled={!canSubmit}
@@ -609,7 +634,9 @@ export function AgentHubClient({
               ) : (
                 <Play className="h-4 w-4" aria-hidden="true" />
               )}
-              <span>Mulai Data Agent</span>
+              <span>
+                {requirePlanApproval ? "Buat Draft Rencana" : "Mulai Data Agent"}
+              </span>
             </button>
           </div>
         </form>

@@ -46,6 +46,7 @@ async function listMatchingFiles(
 export async function checkOperation1Gate(
   workspaceDir: string,
   operation1Steps: readonly HarnessStepSpec[],
+  skipOutputs: ReadonlySet<string> = new Set(),
 ): Promise<GateCheckResult> {
   const checkedSet = new Set<string>();
   const missing: string[] = [];
@@ -53,6 +54,7 @@ export async function checkOperation1Gate(
 
   for (const step of operation1Steps) {
     for (const relPath of step.expectedOutputs) {
+      if (skipOutputs.has(relPath)) continue;
       if (checkedSet.has(relPath)) continue;
       checkedSet.add(relPath);
 

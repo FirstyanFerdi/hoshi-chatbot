@@ -32,6 +32,11 @@ export async function GET(request: NextRequest) {
         currentStep: run.currentStep,
         maxSteps: run.maxSteps,
         stepsUsed: run.stepsUsed,
+        randomSeed: run.randomSeed ?? 42,
+        planStatus: run.planStatus ?? "approved",
+        planJson: run.planJson ?? null,
+        leakageAuditJson: run.leakageAuditJson ?? null,
+        explainabilityJson: run.explainabilityJson ?? null,
         testEvaluatedOnce: run.testEvaluatedOnce,
         error: run.error,
         startedAt: run.startedAt?.toISOString() ?? null,
@@ -91,9 +96,12 @@ export async function POST(request: NextRequest) {
       model: input.model,
       goal: input.goal,
       maxSteps: input.maxSteps,
+      randomSeed: input.randomSeed,
+      requirePlanApproval: input.requirePlanApproval,
     });
 
-    if (input.autoStart) {
+    const shouldStartNow = input.autoStart && !input.requirePlanApproval;
+    if (shouldStartNow) {
       startRunInBackground(run.id);
     }
 
@@ -105,11 +113,16 @@ export async function POST(request: NextRequest) {
           providerId: run.providerId,
           model: run.model,
           goal: run.goal,
-          status: input.autoStart ? "running" : run.status,
+          status: shouldStartNow ? "running" : run.status,
           currentOperation: run.currentOperation,
           currentStep: run.currentStep,
           maxSteps: run.maxSteps,
           stepsUsed: run.stepsUsed,
+          randomSeed: run.randomSeed ?? input.randomSeed,
+          planStatus: run.planStatus ?? (input.requirePlanApproval ? "pending_approval" : "approved"),
+          planJson: run.planJson ?? null,
+          leakageAuditJson: run.leakageAuditJson ?? null,
+          explainabilityJson: run.explainabilityJson ?? null,
           createdAt: run.createdAt.toISOString(),
         },
       },

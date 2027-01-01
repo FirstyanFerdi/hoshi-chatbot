@@ -230,6 +230,9 @@ test("UI Data Agent /agent dan /agent/[runId]: upload CSV, approval tolak/setuju
       timeout: 15_000,
     });
 
+    // Nonaktifkan tinjau rencana agar pengujian ini langsung masuk ke approval gate aksi
+    await page.getByLabel("Tinjau rencana sebelum eksekusi").uncheck();
+
     // Mulai run baru
     await page.getByRole("button", { name: "Mulai Data Agent" }).click();
     await expect(page).toHaveURL(/\/agent\/[0-9a-f-]{36}$/, { timeout: 15_000 });

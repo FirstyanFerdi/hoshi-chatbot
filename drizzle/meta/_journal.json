@@ -15,6 +15,13 @@
       "when": 1798689762419,
       "tag": "0001_cuddly_snowbird",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798764625585,
+      "tag": "0002_fase_a_intelligence",
+      "breakpoints": true
     }
   ]
 }

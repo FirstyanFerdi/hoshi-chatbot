@@ -34,7 +34,9 @@ import type { ConversationSummary } from "@/server/services/conversations";
 import type { UsageSummary } from "@/server/services/usage";
 import { AgentApprovalCard } from "./AgentApprovalCard";
 import { AgentArtifactsGallery } from "./AgentArtifactsGallery";
+import { AgentIntelligenceCards } from "./AgentIntelligenceCards";
 import { AgentModelComparison } from "./AgentModelComparison";
+import { AgentPlanEditorCard } from "./AgentPlanEditorCard";
 import { AgentPredictForm } from "./AgentPredictForm";
 import { AgentStepper } from "./AgentStepper";
 
@@ -287,6 +289,51 @@ function EventCard({ event, runId }: { event: AgentEventDTO; runId: string }) {
     );
   }
 
+  if (event.kind === "status" && p.subtype === "self_correction") {
+    const corr = (p.correction ?? {}) as Record<string, unknown>;
+    return (
+      <article className="rounded-[12px] border border-warning/50 bg-warning/10 p-3 text-[12px] text-ink">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            <RefreshCw className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
+            Self-Correction {String(corr.attempt ?? "?")}/{String(corr.maxAttempts ?? 3)} ·{" "}
+            <code className="text-[11px]">{String(corr.trigger ?? "python_error")}</code>
+          </span>
+          <span className="text-[10px] text-muted">#{event.seq}</span>
+        </div>
+        {corr.symptom ? (
+          <p className="mt-1 text-[11px] text-muted">
+            <strong className="text-ink">Gejala:</strong> {String(corr.symptom)}
+          </p>
+        ) : null}
+        {corr.diagnosis ? (
+          <p className="mt-0.5 text-[11px] text-ink">
+            <strong>Diagnosis:</strong> {String(corr.diagnosis)}
+          </p>
+        ) : null}
+        {corr.fixSummary ? (
+          <p className="mt-0.5 text-[11px] text-muted">{String(corr.fixSummary)}</p>
+        ) : null}
+      </article>
+    );
+  }
+
+  if (event.kind === "status" && (p.subtype === "leakage_audit" || p.subtype === "explainability")) {
+    return (
+      <article className="flex items-center justify-between gap-2 rounded-[10px] border border-success/40 bg-success/10 px-3 py-2 text-[12px] text-ink">
+        <span className="inline-flex items-center gap-1.5 font-medium">
+          {p.subtype === "leakage_audit" ? (
+            <ShieldCheck className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+          ) : (
+            <Sparkles className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+          )}
+          <span>{String(p.message ?? event.kind)}</span>
+        </span>
+        <span className="shrink-0 text-[10px] text-muted">#{event.seq}</span>
+      </article>
+    );
+  }
+
   return (
     <article className="flex items-center justify-between gap-2 rounded-[8px] border border-border-subtle bg-surface/60 px-3 py-1.5 text-[11px] text-ink">
       <span className="inline-flex items-center gap-1.5">
@@ -319,6 +366,7 @@ export function AgentRunClient({
   const [extendMaxSteps, setExtendMaxSteps] = useState<number>(
     Math.min(100, Math.max(initialDetail.run.maxSteps, initialDetail.run.stepsUsed + 15)),
   );
+  const [userGuidance, setUserGuidance] = useState("");
   const [autoScroll, setAutoScroll] = useState(true);
 
   const lastSeqRef = useRef(
@@ -486,10 +534,13 @@ export function AgentRunClient({
     setActionBusy("resume");
     setActionError(null);
     try {
-      const payload =
-        run.stepsUsed >= run.maxSteps
-          ? { maxSteps: Math.min(100, Math.max(run.stepsUsed + 1, extendMaxSteps)) }
-          : {};
+      const payload: Record<string, unknown> = {};
+      if (run.stepsUsed >= run.maxSteps) {
+        payload.maxSteps = Math.min(100, Math.max(run.stepsUsed + 1, extendMaxSteps));
+      }
+      if (userGuidance.trim()) {
+        payload.userGuidance = userGuidance.trim();
+      }
       const res = await fetch(`/api/agent/runs/${encodeURIComponent(run.id)}/resume`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -500,6 +551,7 @@ export function AgentRunClient({
         setActionError(json.error?.message ?? "Gagal melanjutkan run.");
         return;
       }
+      setUserGuidance("");
       await fetchDetail();
     } catch {
       setActionError("Gagal menghubungi server untuk melanjutkan run.");
@@ -549,6 +601,10 @@ export function AgentRunClient({
             <dd className="inline tabular-nums font-medium">
               {run.stepsUsed}/{run.maxSteps} langkah
             </dd>
+          </div>
+          <div>
+            <dt className="inline text-muted">Seed: </dt>
+            <dd className="inline tabular-nums font-medium">{run.randomSeed}</dd>
           </div>
           <div>
             <dt className="inline text-muted">Test Set: </dt>
@@ -678,7 +734,19 @@ export function AgentRunClient({
               </button>
             ) : null}
 
-            {canResume ? (
+            {canResume && run.status === "failed" ? (
+              <input
+                type="text"
+                value={userGuidance}
+                maxLength={1000}
+                onChange={(e) => setUserGuidance(e.target.value)}
+                placeholder="Arahan perbaikan (opsional)…"
+                aria-label="Arahan perbaikan untuk agent"
+                className="h-9 w-52 rounded-[8px] border border-border bg-surface px-2.5 text-[12px] text-ink placeholder:text-muted"
+              />
+            ) : null}
+
+            {canResume && run.planStatus !== "pending_approval" ? (
               <button
                 type="button"
                 disabled={actionBusy !== null}
@@ -737,6 +805,19 @@ export function AgentRunClient({
             void fetchFiles();
           }}
         />
+
+        {run.planStatus === "pending_approval" && run.planJson ? (
+          <AgentPlanEditorCard
+            runId={run.id}
+            plan={run.planJson}
+            randomSeed={run.randomSeed}
+            planStatus={run.planStatus}
+            onUpdated={() => {
+              void fetchDetail();
+              void fetchFiles();
+            }}
+          />
+        ) : null}
 
         {/* Tab Navigasi */}
         <div
@@ -850,6 +931,11 @@ export function AgentRunClient({
               files={files}
               testEvaluatedOnce={run.testEvaluatedOnce}
               deployedModels={detail.deployedModels}
+            />
+            <AgentIntelligenceCards
+              runId={run.id}
+              leakageAudit={run.leakageAuditJson}
+              explainability={run.explainabilityJson}
             />
             <AgentPredictForm deployedModels={detail.deployedModels} />
           </div>
